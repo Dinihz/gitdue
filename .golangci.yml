@@ -1,0 +1,17 @@
+version: "2"
+
+linters:
+  enable:
+    - funlen
+    - gocognit
+  settings:
+    errcheck:
+      # Used for terminal output, where a failed write has no useful recovery.
+      # The exception applies to any writer, not only the terminal.
+      exclude-functions:
+        - fmt.Fprintf
+        - fmt.Fprintln
+    funlen:
+      lines: 50
+      # The rule is about length only; the statement limit is on by default.
+      statements: -1

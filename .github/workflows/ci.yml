@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The size check compares against origin/main, which a shallow clone lacks.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Installed only, so that `make check` is the single place that lints.
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.15.0
+          install-only: true
+
+      - run: make check
