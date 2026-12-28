@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Status is the state of the checked out branch.
+// Status is the state of the checked out branch and of the files not committed.
 type Status struct {
 	Branch    string // empty when HEAD is detached
 	Detached  bool
@@ -16,6 +16,15 @@ type Status struct {
 	Upstream  string // empty when the branch has none
 	// Divergence is nil when unknown: no upstream, no commits or a deleted upstream.
 	Divergence *Divergence
+	Files      FileCounts
+}
+
+// FileCounts counts the entries `git status` reports, so an untracked folder is one.
+type FileCounts struct {
+	Changed    int // includes added and deleted
+	Renamed    int // includes copied
+	Conflicted int
+	Untracked  int
 }
 
 // Divergence counts the commits that only one side has.
@@ -24,7 +33,7 @@ type Divergence struct {
 	Behind int
 }
 
-// ReadStatus reads the branch status of the repository at the given folder.
+// ReadStatus reads the branch and file status of the repository at the given folder.
 func ReadStatus(ctx context.Context, repository string) (Status, error) {
 	output, err := run(ctx, repository, "status", "--porcelain=v2", "--branch", "--ahead-behind")
 	if err != nil {
@@ -43,8 +52,10 @@ func parseStatus(output string) (Status, error) {
 	var status Status
 
 	for line := range strings.Lines(output) {
-		header, isHeader := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "# ")
+		line = strings.TrimSuffix(line, "\n")
+		header, isHeader := strings.CutPrefix(line, "# ")
 		if !isHeader {
+			status.Files.count(line)
 			continue
 		}
 
@@ -55,6 +66,22 @@ func parseStatus(output string) (Status, error) {
 	}
 
 	return status, nil
+}
+
+// Only the first field is read, so spaces in file names do not matter.
+func (f *FileCounts) count(line string) {
+	kind, _, _ := strings.Cut(line, " ")
+
+	switch kind {
+	case "1":
+		f.Changed++
+	case "2":
+		f.Renamed++
+	case "u":
+		f.Conflicted++
+	case "?":
+		f.Untracked++
+	}
 }
 
 func (s *Status) readHeader(name, value string) error {

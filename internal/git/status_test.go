@@ -110,6 +110,44 @@ func TestReadStatusDoesNotRunTheFsmonitorOfTheRepository(t *testing.T) {
 	}
 }
 
+// The sample is real `git status` output; its untracked folder holds two files.
+func TestParseStatusCountsEachKindOfFile(t *testing.T) {
+	output, err := os.ReadFile(filepath.Join("testdata", "status_changes.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := parseStatus(string(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := FileCounts{Changed: 3, Renamed: 1, Conflicted: 1, Untracked: 2}
+	if status.Files != want {
+		t.Errorf("files = %+v, want %+v", status.Files, want)
+	}
+}
+
+func TestReadStatusFollowsTheUntrackedFilesSettingOfTheUser(t *testing.T) {
+	repository := makeClone(t)
+	if err := os.WriteFile(filepath.Join(repository, "new file.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for setting, want := range map[string]int{"normal": 1, "no": 0} {
+		runGit(t, repository, "config", "status.showUntrackedFiles", setting)
+
+		status, err := ReadStatus(context.Background(), repository)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if status.Files.Untracked != want {
+			t.Errorf("showUntrackedFiles=%s: untracked = %d, want %d", setting, status.Files.Untracked, want)
+		}
+	}
+}
+
 func TestParseStatusIgnoresUnknownLines(t *testing.T) {
 	status, err := parseStatus("# branch.head main\n# stash 2\n# new.header\n? file\n")
 
