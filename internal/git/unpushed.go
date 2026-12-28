@@ -99,8 +99,7 @@ func readUnpushedBranches(ctx context.Context, repository string) ([]UnpushedBra
 	}
 
 	// Git leaves these branches out of the list, which would hide their work.
-	if strings.Contains(warnings, "ignoring broken ref") ||
-		strings.Contains(warnings, "ignoring ref with broken name") {
+	if leftOutRefs(warnings) {
 		return nil, fmt.Errorf("read branches of %s: %s", repository, strings.TrimSpace(warnings))
 	}
 
@@ -110,6 +109,11 @@ func readUnpushedBranches(ctx context.Context, repository string) ([]UnpushedBra
 	}
 
 	return branches, nil
+}
+
+func leftOutRefs(warnings string) bool {
+	return strings.Contains(warnings, "ignoring broken ref") ||
+		strings.Contains(warnings, "ignoring ref with broken name")
 }
 
 func parseUnpushedBranches(output string) ([]UnpushedBranch, error) {

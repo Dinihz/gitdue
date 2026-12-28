@@ -159,6 +159,58 @@ func TestReadStatusFailsOnADamagedBranch(t *testing.T) {
 	}
 }
 
+func TestReadStatusWarnsAboutWhatItCouldNotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads folders without permission")
+	}
+	repository := makeClone(t)
+	for _, folder := range []string{"tracked", "untracked", "ignored"} {
+		if err := os.Mkdir(filepath.Join(repository, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(repository, folder, "file"), "work")
+	}
+	writeFile(t, filepath.Join(repository, ".gitignore"), "ignored/\n")
+	runGit(t, repository, "add", ".gitignore", "tracked")
+	lock := func(folder string) {
+		path := filepath.Join(repository, folder)
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+	}
+
+	lock("ignored")
+	status, err := ReadStatus(context.Background(), repository)
+	if err != nil || status.Warning != "" {
+		t.Errorf("warning = %q, error = %v, want none for an ignored folder", status.Warning, err)
+	}
+
+	lock("tracked")
+	lock("untracked")
+	status, err = ReadStatus(context.Background(), repository)
+
+	if err != nil || status.Files.Changed != 2 {
+		t.Errorf("files = %+v, error = %v, want the 2 added files kept", status.Files, err)
+	}
+	for _, path := range []string{"tracked/file", "untracked/"} {
+		if !strings.Contains(status.Warning, path) {
+			t.Errorf("warning = %q, want it to name %s", status.Warning, path)
+		}
+	}
+}
+
+func TestUnreadWarningsLeavesOutUnrelatedAndRepeatedText(t *testing.T) {
+	unread := "warning: unable to access '.git/info/exclude': Permission denied"
+
+	warning := unreadWarnings("warning: in the working copy of 'a', LF will be replaced by CRLF\n" +
+		unread + "\n" + unread + "\n")
+
+	if warning != unread {
+		t.Errorf("warning = %q, want %q once", warning, unread)
+	}
+}
+
 func TestParseStatusIgnoresUnknownLines(t *testing.T) {
 	status, err := parseStatus("# branch.head main\n# stash 2\n# new.header\n! file\n")
 

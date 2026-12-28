@@ -48,7 +48,30 @@ func countStashes(ctx context.Context, repository string) (int, error) {
 		return 0, err
 	}
 
-	return strings.Count(output, "\n"), nil
+	count := strings.Count(output, "\n")
+	if count == 0 {
+		return 0, requireNoStashRef(ctx, repository)
+	}
+
+	return count, nil
+}
+
+// With a damaged ref or without its log, `stash list` shows nothing and succeeds.
+func requireNoStashRef(ctx context.Context, repository string) error {
+	output, warnings, err := runWithWarnings(ctx, repository, "for-each-ref", "--format=%(refname)", "refs/stash")
+	if err != nil {
+		return err
+	}
+
+	if leftOutRefs(warnings) {
+		return fmt.Errorf("count stashes of %s: %s", repository, strings.TrimSpace(warnings))
+	}
+
+	if output != "" {
+		return fmt.Errorf("count stashes of %s: refs/stash exists but lists no stash", repository)
+	}
+
+	return nil
 }
 
 func readLastCommit(ctx context.Context, repository string) (*time.Time, error) {

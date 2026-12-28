@@ -51,6 +51,30 @@ func TestReadActivityFailsOnABrokenBranch(t *testing.T) {
 	}
 }
 
+func TestReadActivityFailsWhenTheStashesCannotBeListed(t *testing.T) {
+	for name, damage := range map[string]func(t *testing.T, gitFolder string){
+		"damaged ref": func(t *testing.T, gitFolder string) {
+			writeFile(t, filepath.Join(gitFolder, "refs", "stash"), "junk\n")
+		},
+		"missing log": func(t *testing.T, gitFolder string) {
+			if err := os.Remove(filepath.Join(gitFolder, "logs", "refs", "stash")); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		repository := makeClone(t)
+		writeFile(t, filepath.Join(repository, "file"), "work")
+		runGit(t, repository, "stash", "push", "--include-untracked")
+		damage(t, filepath.Join(repository, ".git"))
+
+		activity, err := ReadActivity(context.Background(), repository)
+
+		if err == nil {
+			t.Errorf("%s: activity = %+v, error = nil, want one instead of no stashes", name, activity)
+		}
+	}
+}
+
 func TestReadActivityDatesTheLastSuccessfulFetch(t *testing.T) {
 	repository := makeClone(t)
 	fetched := time.Unix(1700000000, 0)

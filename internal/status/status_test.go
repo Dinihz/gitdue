@@ -43,11 +43,13 @@ func TestSortPutsPendingThenUnreadThenCleanEachByPath(t *testing.T) {
 		{Path: "b"},
 		{Path: "c", Err: unread},
 		{Path: "e", Unpushed: pending},
+		{Path: "cc", Status: git.Status{Warning: "partial"}},
+		{Path: "g", Unpushed: pending, Status: git.Status{Warning: "partial"}},
 	}
 
 	sortRepositories(repositories)
 
-	assertPaths(t, repositories, "e", "f", "c", "d", "a", "b")
+	assertPaths(t, repositories, "e", "f", "g", "c", "cc", "d", "a", "b")
 }
 
 func TestCollectFindsANewFileAndAStashAsTheOnlyWork(t *testing.T) {

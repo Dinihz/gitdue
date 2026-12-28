@@ -50,7 +50,8 @@ func runWithWarnings(ctx context.Context, repository string, arguments ...string
 
 	var stdout, stderr bytes.Buffer
 	// core.fsmonitor names a program that git would run from the repository's own configuration.
-	options := []string{"-C", realPath, "-c", "core.fsmonitor=false"}
+	// The untracked cache can keep an unreadable folder as empty, with no warning.
+	options := []string{"-C", realPath, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"}
 	command := exec.CommandContext(ctx, "git", append(options, arguments...)...)
 	command.Env = environment(realPath)
 	command.Stdout = &stdout

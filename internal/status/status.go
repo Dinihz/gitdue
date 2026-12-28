@@ -28,7 +28,7 @@ func (r Repository) Pending() bool {
 		r.Activity.Stashes > 0
 }
 
-// Collect reads every path: first the pending ones, then the unread, then the clean.
+// Collect reads every path: first the pending ones, then those not fully read, then the clean.
 func Collect(ctx context.Context, paths []string) []Repository {
 	repositories := make([]Repository, 0, len(paths))
 	for _, path := range paths {
@@ -69,13 +69,15 @@ func sortRepositories(repositories []Repository) {
 	})
 }
 
-// An unread repository may hold work, so it comes before the clean ones.
+// A repository not fully read may hold work, so it comes before the clean ones.
 func group(repository Repository) int {
 	switch {
 	case repository.Err != nil:
 		return 1
 	case repository.Pending():
 		return 0
+	case repository.Status.Warning != "":
+		return 1
 	default:
 		return 2
 	}

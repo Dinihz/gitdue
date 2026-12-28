@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -17,6 +18,8 @@ type Status struct {
 	// Divergence is nil when unknown: no upstream, no commits or a deleted upstream.
 	Divergence *Divergence
 	Files      FileCounts
+	// Warning lists what git could not read, so Files may be missing work.
+	Warning string
 }
 
 // FileCounts counts the entries `git status` reports, so an untracked folder is one.
@@ -35,7 +38,7 @@ type Divergence struct {
 
 // ReadStatus reads the branch and file status of the repository at the given folder.
 func ReadStatus(ctx context.Context, repository string) (Status, error) {
-	output, err := run(ctx, repository, "status", "--porcelain=v2", "--branch", "--ahead-behind")
+	output, warnings, err := runWithWarnings(ctx, repository, "status", "--porcelain=v2", "--branch", "--ahead-behind")
 	if err != nil {
 		return Status{}, err
 	}
@@ -45,6 +48,8 @@ func ReadStatus(ctx context.Context, repository string) (Status, error) {
 		return Status{}, fmt.Errorf("parse git status of %s: %w", repository, err)
 	}
 
+	status.Warning = unreadWarnings(warnings)
+
 	// With a damaged branch file git succeeds and describes a new repository.
 	if status.NoCommits {
 		if _, err := run(ctx, repository, "symbolic-ref", "--quiet", "HEAD"); err != nil {
@@ -53,6 +58,21 @@ func ReadStatus(ctx context.Context, repository string) (Status, error) {
 	}
 
 	return status, nil
+}
+
+// Other text on stderr, such as advice about line endings, does not hide work.
+func unreadWarnings(stderr string) string {
+	var unread []string
+
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSuffix(line, "\n")
+		failed := strings.Contains(line, "could not open directory") || strings.HasSuffix(line, ": Permission denied")
+		if failed && !slices.Contains(unread, line) {
+			unread = append(unread, line)
+		}
+	}
+
+	return strings.Join(unread, "\n")
 }
 
 func parseStatus(output string) (Status, error) {
