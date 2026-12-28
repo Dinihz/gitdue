@@ -31,6 +31,13 @@ var redirectingVariables = []string{
 }
 
 func run(ctx context.Context, repository string, arguments ...string) (string, error) {
+	output, _, err := runWithWarnings(ctx, repository, arguments...)
+
+	return output, err
+}
+
+// Git can succeed and still say on stderr that it left something out.
+func runWithWarnings(ctx context.Context, repository string, arguments ...string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 
@@ -38,7 +45,7 @@ func run(ctx context.Context, repository string, arguments ...string) (string, e
 
 	realPath, err := resolvePath(repository)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", description, err)
+		return "", "", fmt.Errorf("%s: %w", description, err)
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -52,14 +59,14 @@ func run(ctx context.Context, repository string, arguments ...string) (string, e
 
 	err = command.Run()
 	if err == nil {
-		return stdout.String(), nil
+		return stdout.String(), stderr.String(), nil
 	}
 
 	if ctx.Err() != nil {
-		return "", fmt.Errorf("%s: timed out or canceled: %w", description, ctx.Err())
+		return "", "", fmt.Errorf("%s: timed out or canceled: %w", description, ctx.Err())
 	}
 
-	return "", fmt.Errorf("%s: %w: %s", description, err, strings.TrimSpace(stderr.String()))
+	return "", "", fmt.Errorf("%s: %w: %s", description, err, strings.TrimSpace(stderr.String()))
 }
 
 // Git starts from the real folder, so a ceiling built from a link would not stop it.
