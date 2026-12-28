@@ -1,0 +1,165 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestReadStatus(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup [][]string // git commands run in a clone of a repository with one commit
+		want  Status
+	}{
+		{"up to date with upstream", nil,
+			Status{Branch: "main", Upstream: "origin/main", Divergence: &Divergence{}}},
+		{"ahead and behind upstream", [][]string{
+			{"commit", "--allow-empty", "-m", "published"}, {"push"}, {"reset", "--hard", "HEAD~1"},
+			{"commit", "--allow-empty", "-m", "local"}, {"commit", "--allow-empty", "-m", "another"},
+		}, Status{Branch: "main", Upstream: "origin/main", Divergence: &Divergence{Ahead: 2, Behind: 1}}},
+		{"branch without upstream", [][]string{{"switch", "-c", "topic"}},
+			Status{Branch: "topic"}},
+		{"deleted upstream is unknown", [][]string{{"update-ref", "-d", "refs/remotes/origin/main"}},
+			Status{Branch: "main", Upstream: "origin/main"}},
+		{"detached HEAD", [][]string{{"switch", "--detach"}},
+			Status{Detached: true}},
+		{"no commits", [][]string{{"switch", "--orphan", "fresh"}},
+			Status{Branch: "fresh", NoCommits: true}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			repository := makeClone(t)
+			for _, arguments := range test.setup {
+				runGit(t, repository, arguments...)
+			}
+
+			status, err := ReadStatus(context.Background(), repository)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !reflect.DeepEqual(status, test.want) {
+				t.Errorf("status = %+v (%+v), want %+v (%+v)",
+					status, status.Divergence, test.want, test.want.Divergence)
+			}
+		})
+	}
+}
+
+func TestReadStatusErrorNamesTheRepositoryAndCommand(t *testing.T) {
+	parent := makeClone(t)
+	broken := filepath.Join(parent, "broken")
+	if err := os.MkdirAll(filepath.Join(broken, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(broken, link); err != nil {
+		t.Fatal(err)
+	}
+
+	// A broken repository inside another one must not get the answer of its parent.
+	tests := []struct {
+		name string
+		path string
+	}{
+		{"broken repository", broken},
+		{"broken repository reached through a link", link},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ReadStatus(context.Background(), test.path)
+
+			if err == nil {
+				t.Fatal("error = nil, want one")
+			}
+			for _, want := range []string{test.path, "git status", "not a git repository"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %v, want it to mention %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// A repository downloaded from others must not run its own programs during a scan.
+func TestReadStatusDoesNotRunTheFsmonitorOfTheRepository(t *testing.T) {
+	repository := makeClone(t)
+	folder := t.TempDir()
+	marker := filepath.Join(folder, "ran")
+	monitor := filepath.Join(folder, "monitor.sh")
+	if err := os.WriteFile(monitor, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repository, "config", "core.fsmonitor", monitor)
+
+	if _, err := ReadStatus(context.Background(), repository); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(marker); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat of the marker: error = %v, want the fsmonitor not to run", err)
+	}
+}
+
+func TestParseStatusIgnoresUnknownLines(t *testing.T) {
+	status, err := parseStatus("# branch.head main\n# stash 2\n# new.header\n? file\n")
+
+	if err != nil || status.Branch != "main" {
+		t.Errorf("status = %+v, error = %v, want branch main", status, err)
+	}
+}
+
+func TestParseStatusRejectsMalformedValues(t *testing.T) {
+	lines := []string{
+		"# branch.head",
+		"# branch.ab 1 -0",
+		"# branch.ab +x -0",
+	}
+
+	for _, line := range lines {
+		if _, err := parseStatus(line + "\n"); err == nil {
+			t.Errorf("parseStatus(%q) error = nil, want one", line)
+		}
+	}
+}
+
+func makeClone(t *testing.T) string {
+	t.Helper()
+
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	for _, role := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+role+"_NAME", "Test Author")
+		t.Setenv("GIT_"+role+"_EMAIL", "author@example.com")
+	}
+
+	root := t.TempDir()
+	runGit(t, root, "init", "--bare", "-b", "main", "origin.git")
+	runGit(t, root, "clone", "origin.git", "clone")
+	clone := filepath.Join(root, "clone")
+	runGit(t, clone, "commit", "--allow-empty", "-m", "first")
+	runGit(t, clone, "push", "-u", "origin", "main")
+
+	return clone
+}
+
+func runGit(t *testing.T, folder string, arguments ...string) {
+	t.Helper()
+
+	command := exec.Command("git", arguments...)
+	command.Dir = folder
+	// An inherited GIT_DIR would make the tests commit and push in a real repository.
+	command.Env = environment(folder)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", arguments, err, output)
+	}
+}
