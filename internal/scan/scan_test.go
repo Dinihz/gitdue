@@ -57,11 +57,21 @@ func TestRepositoriesResolvesALinkedStartingFolder(t *testing.T) {
 	assertRepositories(t, link, target, []string{"project"})
 }
 
-func TestRepositoriesSkipsAForbiddenSubfolder(t *testing.T) {
-	root := makeTree(t, "forbidden/hidden/.git/", "project/.git/")
-	forbid(t, filepath.Join(root, "forbidden"))
+func TestRepositoriesSkipsAndReportsForbiddenSubfolders(t *testing.T) {
+	// The walk meets "a/forbidden" before "a-forbidden", which sorts first.
+	root := makeTree(t, "a/forbidden/hidden/.git/", "a-forbidden/", "project/.git/locked/",
+		"web/node_modules/locked/", "z/.git/")
+	for _, folder := range []string{"a/forbidden", "a-forbidden", "project/.git/locked", "web/node_modules/locked"} {
+		forbid(t, filepath.Join(root, folder))
+	}
 
-	assertRepositories(t, root, root, []string{"project"})
+	result, err := Repositories(root)
+
+	repositories := []string{filepath.Join(root, "project"), filepath.Join(root, "z")}
+	unopened := []string{filepath.Join(root, "a-forbidden"), filepath.Join(root, "a", "forbidden")}
+	if err != nil || !slices.Equal(result.Repositories, repositories) || !slices.Equal(result.Unopened, unopened) {
+		t.Errorf("result = %q, error = %v, want %q and unopened %q", result, err, repositories, unopened)
+	}
 }
 
 // A folder cannot be made to vanish mid-scan without a race, so the walk callback is called.
@@ -70,6 +80,9 @@ func TestVisitSkipsAVanishedSubfolderButNotTheStartingFolder(t *testing.T) {
 
 	if err := found.visit(filepath.Join("start", "gone"), nil, fs.ErrNotExist); err != nil {
 		t.Errorf("vanished subfolder: error = %v, want nil", err)
+	}
+	if len(found.result.Unopened) != 0 {
+		t.Errorf("vanished subfolder: unopened = %q, want none", found.result.Unopened)
 	}
 	if err := found.visit("start", nil, fs.ErrNotExist); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("vanished starting folder: error = %v, want %v", err, fs.ErrNotExist)
@@ -172,11 +185,12 @@ func assertRepositories(t *testing.T, start, base string, relative []string) {
 		want = append(want, filepath.Join(base, path))
 	}
 
-	got, err := Repositories(start)
+	result, err := Repositories(start)
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	got := result.Repositories
 	if !slices.Equal(got, want) {
 		t.Errorf("Repositories(%s) = %q, want %q", start, got, want)
 	}

@@ -11,27 +11,35 @@ import (
 
 var errNotFolder = errors.New("not a folder")
 
-// Repositories returns, sorted, the folders at or under root that hold a `.git` entry.
-func Repositories(root string) ([]string, error) {
+// Result holds what a search found, each list sorted.
+type Result struct {
+	Repositories []string
+	// Unopened lists the folders skipped for lack of permission, which may hide repositories.
+	Unopened []string
+}
+
+// Repositories finds the folders at or under root that hold a `.git` entry.
+func Repositories(root string) (Result, error) {
 	// A link given as the starting folder is wanted; links found inside it are not followed.
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return nil, fmt.Errorf("resolve %s: %w", root, err)
+		return Result{}, fmt.Errorf("resolve %s: %w", root, err)
 	}
 
 	found := search{root: resolvedRoot}
 	if err := filepath.WalkDir(resolvedRoot, found.visit); err != nil {
-		return nil, fmt.Errorf("scan %s: %w", root, err)
+		return Result{}, fmt.Errorf("scan %s: %w", root, err)
 	}
 
-	slices.Sort(found.repositories)
+	slices.Sort(found.result.Repositories)
+	slices.Sort(found.result.Unopened)
 
-	return found.repositories, nil
+	return found.result, nil
 }
 
 type search struct {
-	root         string
-	repositories []string
+	root   string
+	result Result
 }
 
 func (s *search) visit(path string, entry fs.DirEntry, walkError error) error {
@@ -61,7 +69,13 @@ func (s *search) skipUnavailable(path string, walkError error) error {
 		return walkError
 	}
 
-	if errors.Is(walkError, fs.ErrPermission) || errors.Is(walkError, fs.ErrNotExist) {
+	if errors.Is(walkError, fs.ErrPermission) {
+		s.result.Unopened = append(s.result.Unopened, path)
+		return nil
+	}
+
+	// A vanished folder hides nothing, so it is not reported.
+	if errors.Is(walkError, fs.ErrNotExist) {
 		return nil
 	}
 
@@ -76,7 +90,7 @@ func (s *search) record(path string, marker fs.DirEntry) error {
 		return nil
 	}
 
-	s.repositories = append(s.repositories, filepath.Dir(path))
+	s.result.Repositories = append(s.result.Repositories, filepath.Dir(path))
 
 	// SkipDir on anything but a folder would also skip the entries next to it.
 	if marker.IsDir() {
