@@ -35,6 +35,53 @@ func TestReadUnpushedFindsTheBranchesWithWorkThatWasNotPushed(t *testing.T) {
 	}
 }
 
+func TestReadUnpushedCountsTheCommitsOnlyADetachedHeadHolds(t *testing.T) {
+	repository := makeClone(t)
+	commit := []string{"commit", "--allow-empty", "-m", "detached"}
+	for _, step := range []struct {
+		arguments []string
+		want      int
+	}{
+		{[]string{"switch", "--detach"}, 0},
+		{commit, 1},
+		{commit, 2},
+		{[]string{"tag", "kept"}, 0},
+		{commit, 1},
+		{[]string{"update-ref", "refs/remotes/origin/kept", "HEAD"}, 0},
+		{commit, 1},
+		{[]string{"branch", "kept"}, 0},
+	} {
+		runGit(t, repository, step.arguments...)
+
+		unpushed, err := ReadUnpushed(context.Background(), repository)
+
+		if err != nil || unpushed.DetachedCommits != step.want {
+			t.Errorf("after %v: count = %d, error = %v, want %d", step.arguments, unpushed.DetachedCommits, err, step.want)
+		}
+	}
+}
+
+func TestReadUnpushedFailsWhenTheDetachedHeadIsMissing(t *testing.T) {
+	repository := makeClone(t)
+	writeFile(t, filepath.Join(repository, ".git", "HEAD"), "1234567890123456789012345678901234567890\n")
+
+	unpushed, err := ReadUnpushed(context.Background(), repository)
+
+	if err == nil {
+		t.Errorf("unpushed = %+v, error = nil, want one instead of zero commits", unpushed)
+	}
+}
+
+func TestReadDetachedCommitsFailsWhenGitCannotReadHead(t *testing.T) {
+	useFakeGit(t, "exit 128")
+
+	count, err := readDetachedCommits(context.Background(), t.TempDir())
+
+	if err == nil {
+		t.Errorf("count = %d, error = nil, want one", count)
+	}
+}
+
 func TestReadUnpushedTellsThatThereIsNoRemote(t *testing.T) {
 	repository := makeClone(t)
 	runGit(t, repository, "init", "-b", "main", "local")

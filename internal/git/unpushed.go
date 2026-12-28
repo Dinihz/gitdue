@@ -2,7 +2,9 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 )
 
@@ -26,6 +28,8 @@ type UnpushedBranch struct {
 type Unpushed struct {
 	NoRemote bool
 	Branches []UnpushedBranch
+	// DetachedCommits counts commits of a detached HEAD that no branch or tag holds.
+	DetachedCommits int
 }
 
 // ReadUnpushed looks for unpushed work in every local branch, without using the network.
@@ -40,7 +44,49 @@ func ReadUnpushed(ctx context.Context, repository string) (Unpushed, error) {
 		return Unpushed{}, err
 	}
 
-	return Unpushed{NoRemote: remotes == "", Branches: branches}, nil
+	detached, err := readDetachedCommits(ctx, repository)
+	if err != nil {
+		return Unpushed{}, err
+	}
+
+	return Unpushed{NoRemote: remotes == "", Branches: branches, DetachedCommits: detached}, nil
+}
+
+func readDetachedCommits(ctx context.Context, repository string) (int, error) {
+	detached, err := isDetached(ctx, repository)
+	if err != nil || !detached {
+		return 0, err
+	}
+
+	// Without `--tags`, a shallow clone of a tag would look like unpushed work.
+	output, err := run(ctx, repository,
+		"rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags", "--")
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := parseCount(strings.TrimSpace(output), "")
+	if err != nil {
+		return 0, fmt.Errorf("count detached commits of %s: %w", repository, err)
+	}
+
+	return count, nil
+}
+
+// Asked first because `rev-list HEAD` also fails on a branch without commits.
+func isDetached(ctx context.Context, repository string) (bool, error) {
+	_, err := run(ctx, repository, "symbolic-ref", "--quiet", "HEAD")
+	if err == nil {
+		return false, nil
+	}
+
+	// Exit code 1 means HEAD is not a branch; any other one is a real failure.
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return true, nil
+	}
+
+	return false, err
 }
 
 func readUnpushedBranches(ctx context.Context, repository string) ([]UnpushedBranch, error) {
