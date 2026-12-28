@@ -118,7 +118,7 @@ func TestReadActivityDoesNotRunTheSignatureProgramOfTheRepository(t *testing.T) 
 	marker := filepath.Join(folder, "verified")
 	program := filepath.Join(folder, "gpg.sh")
 	// It signs with a fake signature, and leaves a mark when asked to verify one.
-	script := "#!/bin/sh\ncase \"$*\" in *--verify*) touch '" + marker + "';; esac\n" +
+	script := "#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *--verify*) touch '" + marker + "';; esac\n" +
 		"echo '[GNUPG:] SIG_CREATED ' >&2\n" +
 		"printf -- '-----BEGIN PGP SIGNATURE-----\\nfake\\n-----END PGP SIGNATURE-----\\n'\n"
 	if err := os.WriteFile(program, []byte(script), 0o755); err != nil {
