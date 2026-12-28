@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -18,6 +21,9 @@ func TestRunReportsExitCodeAndOutput(t *testing.T) {
 		{"no arguments prints usage", nil, 0, "Usage: gitdue", ""},
 		{"unknown flag prints a short error", []string{"--nope"}, 2, "", "gitdue: flag provided but not defined: -nope\n"},
 		{"unexpected argument is rejected", []string{"extra"}, 2, "", "gitdue: unexpected argument \"extra\"\n"},
+		{"an empty folder name is rejected", []string{"--once", ""}, 2, "", "gitdue: the folder name is empty\n"},
+		{"a missing folder fails", []string{"--once", "missing"}, 1, "", "gitdue: resolve missing: lstat missing: no such file or directory\n"},
+		{"a second folder is rejected", []string{"--once", "a", "b"}, 2, "", "gitdue: unexpected argument \"b\"\n"},
 	}
 
 	for _, test := range tests {
@@ -36,6 +42,39 @@ func TestRunReportsExitCodeAndOutput(t *testing.T) {
 				t.Errorf("stderr = %q, want %q", stderr.String(), test.wantStderr)
 			}
 		})
+	}
+}
+
+func TestRunOncePrintsTheRepositoriesOfTheCurrentFolder(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	command := exec.Command("git", "init", "--quiet", "-b", "main", filepath.Join(root, "project"))
+	// Nothing else is inherited: a GIT_DIR would point this command at a real repository.
+	command.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_SYSTEM=" + os.DevNull}
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, output)
+	}
+	// Root ignores folder permissions, so there is nothing to report for it.
+	locked := os.Geteuid() != 0
+	if locked {
+		path := filepath.Join(root, "locked")
+		if err := os.Mkdir(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+	}
+	t.Chdir(root)
+	var stdout, stderr strings.Builder
+
+	code := run([]string{"--once"}, &stdout, &stderr)
+
+	if code != 0 || !strings.Contains(stdout.String(), "\nproject ") || !strings.Contains(stdout.String(), "no remote") {
+		t.Errorf("code = %d, stdout = %q, stderr = %q, want the project listed", code, stdout.String(), stderr.String())
+	}
+	unopened := "Folders not searched for repositories (1):\n  locked\n"
+	if locked && !strings.Contains(stdout.String(), unopened) {
+		t.Errorf("stdout = %q, want %q", stdout.String(), unopened)
 	}
 }
 

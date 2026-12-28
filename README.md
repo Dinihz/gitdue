@@ -5,8 +5,8 @@ the Git repositories on your machine.
 
 ## Status
 
-gitdue is in early development. It does not scan repositories yet: the program
-only builds, runs and reports its version.
+gitdue is in early development. `gitdue --once [folder]` prints a report of the
+repositories under a folder; the terminal UI does not exist yet.
 
 ## License
 
