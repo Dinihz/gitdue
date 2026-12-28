@@ -149,10 +149,10 @@ func TestReadStatusFollowsTheUntrackedFilesSettingOfTheUser(t *testing.T) {
 }
 
 func TestParseStatusIgnoresUnknownLines(t *testing.T) {
-	status, err := parseStatus("# branch.head main\n# stash 2\n# new.header\n? file\n")
+	status, err := parseStatus("# branch.head main\n# stash 2\n# new.header\n! file\n")
 
-	if err != nil || status.Branch != "main" {
-		t.Errorf("status = %+v, error = %v, want branch main", status, err)
+	if err != nil || status.Branch != "main" || status.Files != (FileCounts{}) {
+		t.Errorf("status = %+v, error = %v, want branch main and no files", status, err)
 	}
 }
 
@@ -193,11 +193,16 @@ func makeClone(t *testing.T) string {
 func runGit(t *testing.T, folder string, arguments ...string) {
 	t.Helper()
 
+	if output, err := gitCommand(folder, arguments...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", arguments, err, output)
+	}
+}
+
+func gitCommand(folder string, arguments ...string) *exec.Cmd {
 	command := exec.Command("git", arguments...)
 	command.Dir = folder
 	// An inherited GIT_DIR would make the tests commit and push in a real repository.
 	command.Env = environment(folder)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v: %s", arguments, err, output)
-	}
+
+	return command
 }
