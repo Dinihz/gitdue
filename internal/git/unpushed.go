@@ -32,7 +32,8 @@ type Unpushed struct {
 	DetachedCommits int
 }
 
-// ReadUnpushed looks for unpushed work in every local branch, without using the network.
+// ReadUnpushed looks for unpushed work in every local branch and in a detached HEAD,
+// without using the network.
 func ReadUnpushed(ctx context.Context, repository string) (Unpushed, error) {
 	remotes, err := run(ctx, repository, "remote")
 	if err != nil {

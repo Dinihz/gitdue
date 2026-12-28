@@ -45,6 +45,13 @@ func ReadStatus(ctx context.Context, repository string) (Status, error) {
 		return Status{}, fmt.Errorf("parse git status of %s: %w", repository, err)
 	}
 
+	// With a damaged branch file git succeeds and describes a new repository.
+	if status.NoCommits {
+		if _, err := run(ctx, repository, "symbolic-ref", "--quiet", "HEAD"); err != nil {
+			return Status{}, fmt.Errorf("read branch of %s: %w", repository, err)
+		}
+	}
+
 	return status, nil
 }
 

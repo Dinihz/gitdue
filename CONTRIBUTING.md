@@ -118,21 +118,22 @@ func sortByPath(repositories []Repository) {
 Before, the comment repeats the code and hides the reason:
 
 ```go
-// This function looks at the repository and checks the number of files that
-// were not committed and the number of commits that were not pushed. If both
-// numbers are zero it returns true, otherwise it returns false. Stashes are
-// not checked, because people often keep them around on purpose, so counting
-// them would make almost every repository show up as pending.
-func isClean(repository Repository) bool {
-	return repository.Uncommitted == 0 && repository.Unpushed == 0
+// This function looks for an entry named `.git` in the folder and returns true
+// when it is there, otherwise it returns false. The entry is a folder in a normal
+// clone and a file in worktrees and submodules. We do not run git here, because
+// starting it once for every folder of a big tree would take far too long.
+func isRepository(path string) bool {
+	_, err := os.Lstat(filepath.Join(path, ".git"))
+	return err == nil
 }
 ```
 
 After, only the reason is left:
 
 ```go
-// Stashes are often kept on purpose, so they do not make a repository pending.
-func isClean(repository Repository) bool {
-	return repository.Uncommitted == 0 && repository.Unpushed == 0
+// A `.git` file counts too, and running git in every folder would be too slow.
+func isRepository(path string) bool {
+	_, err := os.Lstat(filepath.Join(path, ".git"))
+	return err == nil
 }
 ```

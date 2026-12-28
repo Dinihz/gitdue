@@ -148,6 +148,17 @@ func TestReadStatusFollowsTheUntrackedFilesSettingOfTheUser(t *testing.T) {
 	}
 }
 
+func TestReadStatusFailsOnADamagedBranch(t *testing.T) {
+	repository := makeClone(t)
+	writeFile(t, filepath.Join(repository, ".git", "refs", "heads", "main"), "junk\n")
+
+	status, err := ReadStatus(context.Background(), repository)
+
+	if err == nil {
+		t.Errorf("status = %+v, error = nil, want one instead of a new repository", status)
+	}
+}
+
 func TestParseStatusIgnoresUnknownLines(t *testing.T) {
 	status, err := parseStatus("# branch.head main\n# stash 2\n# new.header\n! file\n")
 
