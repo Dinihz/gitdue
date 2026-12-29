@@ -5,9 +5,13 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Dinihz/gitdue/internal/git"
 )
+
+// Fixed, not the number of CPUs: on a small machine one stuck repository would hold the queue.
+const parallelReads = 8
 
 // Repository is one row of the result. When Err is set, only Path is also filled.
 type Repository struct {
@@ -30,12 +34,25 @@ func (r Repository) Pending() bool {
 
 // Collect reads every path: first the pending ones, then those not fully read, then the clean.
 func Collect(ctx context.Context, paths []string) []Repository {
-	repositories := make([]Repository, 0, len(paths))
-	for _, path := range paths {
-		repositories = append(repositories, read(ctx, path))
-	}
-
+	repositories := readAll(ctx, paths)
 	sortRepositories(repositories)
+
+	return repositories
+}
+
+func readAll(ctx context.Context, paths []string) []Repository {
+	repositories := make([]Repository, len(paths))
+	slots := make(chan struct{}, parallelReads)
+
+	var readers sync.WaitGroup
+	for index, path := range paths {
+		slots <- struct{}{}
+		readers.Go(func() {
+			defer func() { <-slots }()
+			repositories[index] = read(ctx, path)
+		})
+	}
+	readers.Wait()
 
 	return repositories
 }
