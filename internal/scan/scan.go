@@ -63,7 +63,7 @@ func (s *search) visit(path string, entry fs.DirEntry, walkError error) error {
 }
 
 // Only entries below the root may be skipped: without the root there is no result to give.
-// Temporary folders often vanish during a scan, so they are skipped like forbidden ones.
+// Temporary folders often vanish during a scan, so that is not an error.
 func (s *search) skipUnavailable(path string, walkError error) error {
 	if path == s.root {
 		return walkError

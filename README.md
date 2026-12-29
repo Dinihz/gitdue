@@ -1,12 +1,95 @@
 # gitdue
 
-gitdue is a terminal UI that will show what is left uncommitted or unpushed in
-the Git repositories on your machine.
+gitdue shows what is left uncommitted or unpushed in the Git repositories under a
+folder.
 
-## Status
+Today it prints a plain-text report. The terminal UI does not exist yet.
 
-gitdue is in early development. `gitdue --once [folder]` prints a report of the
-repositories under a folder; the terminal UI does not exist yet.
+## Install
+
+You need Go 1.27 or newer and `git` on your `PATH`. gitdue was tested with git
+2.56.1.
+
+```sh
+go install github.com/Dinihz/gitdue/cmd/gitdue@latest
+```
+
+Go puts the program in `$(go env GOPATH)/bin`, or in `GOBIN` if you set it.
+
+## Usage
+
+```sh
+gitdue --once            # report the repositories under the current folder
+gitdue --once ~/projects # or under another folder
+gitdue --version         # print the version
+```
+
+gitdue looks for folders with a `.git` entry. It skips `node_modules` and does
+not follow links found inside the folder.
+
+Exit codes:
+
+- `0`: it printed what you asked for, even if there is pending work or some
+  repositories could not be read.
+- `1`: the folder could not be searched, or the report could not be written.
+- `2`: wrong flags or arguments.
+
+## Example
+
+```text
+REPOSITORY    BRANCH  CHANGED  AHEAD  BEHIND  UNPUSHED             STASHES  LAST COMMIT  LAST FETCH
+bakery-site   main    2        1      0       1 branch             0        2026-12-22   2026-12-29
+garden-notes  main    0        -      -       no remote, 1 branch  0        2026-11-30   -
+recipe-api    main    0        0      2       0                    1        2026-12-02   2026-12-29
+photo-sorter  main    0        0      0       0                    0        2026-10-07   -
+```
+
+A repository has pending work when it has changed files, any branch counted under
+`UNPUSHED`, commits on a detached HEAD, no remote, or stashes. Being behind is
+not pending. Pending repositories come first, then those not fully read, then the
+rest.
+
+## Columns
+
+- `REPOSITORY`: the folder of the repository.
+- `BRANCH`: the checked out branch, or `(detached)`.
+- `CHANGED`: entries `git status` reports as changed, added, deleted, renamed,
+  copied, conflicted or untracked. An untracked folder counts as one. Files
+  ignored by Git (`.gitignore`) are not counted. Untracked files are not counted
+  if your Git configuration hides them (`status.showUntrackedFiles=no`). If some
+  files could not be read, `1+` means at least one, and `-` means none were found
+  but the count is unknown.
+- `AHEAD`, `BEHIND`: commits only the current branch has, and commits only its
+  upstream has. `-` means unknown: no upstream, a deleted upstream, no commits
+  yet or a detached HEAD.
+- `UNPUSHED`: `0` when none of the following applies.
+  - `no remote`: the repository has no remote.
+  - `N branches`: local branches that have no upstream, are ahead of it, or
+    whose upstream was deleted.
+  - `N detached commits`: commits on a detached HEAD that no branch, remote
+    branch or tag holds.
+- `STASHES`: the number of stashes.
+- `LAST COMMIT`: the date of the commit at HEAD, or `-` if there is none.
+- `LAST FETCH`: the date of the last fetch or pull. `-` means there was none,
+  as in a new clone, or the last one failed.
+
+## Below the table
+
+- **Could not read**: repositories that gitdue failed to read, with the error.
+  They are not in the table, so a missing row does not mean there is no work.
+- **Partly read, work may be missing**: repositories in the table where Git
+  could not open some files or folders.
+- **Folders not searched for repositories**: folders skipped for lack of
+  permission. They may hide repositories.
+
+## Warnings
+
+- `BEHIND` is only as current as the last fetch. gitdue never fetches, on
+  purpose.
+- Run gitdue only on repositories you trust. A repository's own configuration
+  can make `git` run programs when the repository is read.
+- Edits to files marked with `git update-index --assume-unchanged` or
+  `--skip-worktree` are not shown: Git does not report them.
 
 ## License
 
