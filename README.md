@@ -3,7 +3,7 @@
 gitdue shows what is left uncommitted or unpushed in the Git repositories under a
 folder.
 
-Today it prints a plain-text report. The terminal UI does not exist yet.
+It opens a terminal UI with the totals, or prints a plain-text report.
 
 ## Install
 
@@ -19,6 +19,8 @@ Go puts the program in `$(go env GOPATH)/bin`, or in `GOBIN` if you set it.
 ## Usage
 
 ```sh
+gitdue                   # open the terminal UI for the current folder
+gitdue ~/projects        # or for another folder
 gitdue --once            # report the repositories under the current folder
 gitdue --once ~/projects # or under another folder
 gitdue --version         # print the version
@@ -27,11 +29,19 @@ gitdue --version         # print the version
 gitdue looks for folders with a `.git` entry. It skips `node_modules` and does
 not follow links found inside the folder.
 
+The terminal UI shows how many repositories are pending, partly read, unread and
+clean, and how many folders it could not open. A repository both pending and
+partly read counts in both. Press `q` or Ctrl+C to quit. It needs a terminal:
+when the input or output is redirected, use `--once`.
+
 Exit codes:
 
-- `0`: it printed what you asked for, even if there is pending work or some
-  repositories could not be read.
-- `1`: the folder could not be searched, or the report could not be written.
+- `0`: it printed what you asked for, or you quit the terminal UI with `q` or
+  Ctrl+C, even if there is pending work, some repositories could not be read or
+  the screen showed a failed search.
+- `1`: `--once` could not search the folder or write the report, the terminal UI
+  could not run, or a signal interrupted gitdue, including an interrupted
+  `--once`.
 - `2`: wrong flags or arguments.
 
 ## Example

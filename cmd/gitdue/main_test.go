@@ -18,9 +18,9 @@ func TestRunReportsExitCodeAndOutput(t *testing.T) {
 	}{
 		{"version flag prints the version", []string{"--version"}, 0, "gitdue " + buildVersion() + "\n", ""},
 		{"help flag prints usage", []string{"--help"}, 0, "Usage: gitdue", ""},
-		{"no arguments prints usage", nil, 0, "Usage: gitdue", ""},
+		{"without a terminal the UI points to --once", nil, 1, "", "gitdue: the input and output must be a terminal; use --once to print a report\n"},
 		{"unknown flag prints a short error", []string{"--nope"}, 2, "", "gitdue: flag provided but not defined: -nope\n"},
-		{"unexpected argument is rejected", []string{"extra"}, 2, "", "gitdue: unexpected argument \"extra\"\n"},
+		{"unexpected argument is rejected", []string{"--version", "extra"}, 2, "", "gitdue: unexpected argument \"extra\"\n"},
 		{"an empty folder name is rejected", []string{"--once", ""}, 2, "", "gitdue: the folder name is empty\n"},
 		{"a missing folder fails", []string{"--once", "missing"}, 1, "", "gitdue: resolve missing: lstat missing: no such file or directory\n"},
 		{"a second folder is rejected", []string{"--once", "a", "b"}, 2, "", "gitdue: unexpected argument \"b\"\n"},
