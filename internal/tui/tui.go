@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Dinihz/gitdue/internal/report"
 	"github.com/Dinihz/gitdue/internal/status"
@@ -45,6 +46,12 @@ type model struct {
 	result *Result
 	frame  int
 	width  int
+	height int
+	// method is how the renderer measures text: cells would not align otherwise.
+	method ansi.Method
+	// selected and top are positions in the list of repositories.
+	selected int
+	top      int
 }
 
 type spinnerTick struct{}
@@ -63,8 +70,14 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if key := message.String(); key == "q" || key == "ctrl+c" {
 			return m, tea.Quit
 		}
+		m = m.move(message.String())
 	case tea.WindowSizeMsg:
-		m.width = message.Width
+		m.width, m.height = message.Width, message.Height
+	case tea.ModeReportMsg:
+		// The renderer changes its measure on this same answer of the terminal.
+		if message.Mode == ansi.ModeUnicodeCore && (message.Value.IsReset() || message.Value.IsSet() || message.Value.IsPermanentlySet()) {
+			m.method = ansi.GraphemeWidth
+		}
 	case Result:
 		m.result = &message
 	case spinnerTick:
@@ -74,15 +87,40 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	return m, nil
+	return m.scrolled(), nil
 }
 
 func (m model) View() tea.View {
-	lines := []string{"gitdue " + report.Escape(m.folder), "", m.body(), "", "q quit"}
-	view := tea.NewView(wrap(strings.Join(lines, "\n"), m.width))
+	lines := m.above()
+	lines = append(lines, m.list()...)
+	lines = append(lines, m.footer()...)
+
+	view := tea.NewView(strings.Join(lines, "\n"))
 	view.AltScreen = true
 
 	return view
+}
+
+// above is what comes before the list.
+func (m model) above() []string {
+	return m.wrap(strings.Join([]string{"gitdue " + report.Escape(m.folder), "", m.body(), ""}, "\n"))
+}
+
+func (m model) footer() []string {
+	if len(m.repositories()) == 0 {
+		return m.wrap("q quit")
+	}
+
+	return m.wrap("j/k move  g/G first/last  PgUp/PgDn page  Ctrl+d/u half  q quit")
+}
+
+// The screen cuts long lines, which would hide the end of an error or a total.
+func (m model) wrap(text string) []string {
+	if m.width > 0 {
+		text = m.method.Hardwrap(text, m.width, true)
+	}
+
+	return strings.Split(text, "\n")
 }
 
 func (m model) body() string {
@@ -124,23 +162,4 @@ func totals(result Result) string {
 
 	return fmt.Sprintf("%d pending, %d partly read, %d unread, %d clean\nFolders not opened: %d",
 		pending, partial, unread, clean, len(result.Unopened))
-}
-
-// The screen cuts long lines, which would hide the end of an error or a total.
-func wrap(text string, width int) string {
-	if width <= 0 {
-		return text
-	}
-
-	var wrapped []string
-	for _, line := range strings.Split(text, "\n") {
-		characters := []rune(line)
-		for len(characters) > width {
-			wrapped = append(wrapped, string(characters[:width]))
-			characters = characters[width:]
-		}
-		wrapped = append(wrapped, string(characters))
-	}
-
-	return strings.Join(wrapped, "\n")
 }

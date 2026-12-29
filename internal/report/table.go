@@ -45,18 +45,19 @@ func cells(repository status.Repository) []string {
 
 	return []string{
 		Escape(repository.Path),
-		branchName(repository),
-		changedFiles(repository),
+		BranchName(repository),
+		ChangedFiles(repository),
 		ahead,
 		behind,
-		unpushed(repository),
+		Unpushed(repository),
 		strconv.Itoa(repository.Activity.Stashes),
 		day(repository.Activity.LastCommit),
 		day(repository.Activity.LastFetch),
 	}
 }
 
-func branchName(repository status.Repository) string {
+// BranchName, ChangedFiles and Unpushed are exported so the screen shows the same values.
+func BranchName(repository status.Repository) string {
 	if repository.Status.Detached {
 		return "(detached)"
 	}
@@ -64,7 +65,7 @@ func branchName(repository status.Repository) string {
 	return Escape(repository.Status.Branch)
 }
 
-func changedFiles(repository status.Repository) string {
+func ChangedFiles(repository status.Repository) string {
 	files := repository.Status.Files
 	count := files.Changed + files.Renamed + files.Conflicted + files.Untracked
 	if repository.Status.Warning == "" {
@@ -78,8 +79,8 @@ func changedFiles(repository status.Repository) string {
 	return strconv.Itoa(count) + "+"
 }
 
-// unpushed also tells the reasons to be pending that have no column of their own.
-func unpushed(repository status.Repository) string {
+// Unpushed also tells the reasons to be pending that have no column of their own.
+func Unpushed(repository status.Repository) string {
 	var reasons []string
 
 	if repository.Unpushed.NoRemote {

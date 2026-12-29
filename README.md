@@ -31,7 +31,11 @@ not follow links found inside the folder.
 
 The terminal UI shows how many repositories are pending, partly read, unread and
 clean, and how many folders it could not open. A repository both pending and
-partly read counts in both. Press `q` or Ctrl+C to quit. It needs a terminal:
+partly read counts in both.
+
+Below the totals, it lists the repositories, marked `*` pending, `~` partly read,
+`*~` both, `!` unread and `.` clean. Move with the arrows or `j`/`k`, `g`/`G` or
+Home/End, PgUp/PgDn and Ctrl+d/Ctrl+u. Press `q` or Ctrl+C to quit. It needs a terminal:
 when the input or output is redirected, use `--once`.
 
 Exit codes:
