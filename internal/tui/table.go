@@ -152,10 +152,30 @@ func (t table) fit(column int, text string) string {
 		return t.method.Truncate(text, width, ellipsis)
 	}
 
+	return keepEnd(t.method, text, width)
+}
+
+// keepStart cuts the end of a text that does not fit. One cut may not be enough:
+// x/ansi measures some emoji differently while cutting.
+func keepStart(method ansi.Method, text string, width int) string {
+	kept := method.Truncate(text, width, ellipsis)
+	for limit := width - 1; method.StringWidth(kept) > width; limit-- {
+		kept = method.Truncate(text, limit, ellipsis)
+	}
+
+	return kept
+}
+
+// keepEnd cuts the start of a text that does not fit.
+func keepEnd(method ansi.Method, text string, width int) string {
+	if width < len(ellipsis) {
+		return ellipsis
+	}
+
 	kept := text
 	// A wide character on the edge is kept whole, so one cut may not be enough.
-	for cut := t.method.StringWidth(text) - width + len(ellipsis); t.method.StringWidth(kept) > width; cut++ {
-		kept = t.method.TruncateLeft(text, cut, ellipsis)
+	for cut := method.StringWidth(text) - width + len(ellipsis); method.StringWidth(kept) > width; cut++ {
+		kept = method.TruncateLeft(text, cut, ellipsis)
 	}
 
 	return kept

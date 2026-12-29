@@ -32,7 +32,7 @@ func TestTotalsNeverCountUnreadOrPartlyReadAsClean(t *testing.T) {
 		Unopened: []string{"locked", "private"},
 	})
 
-	want := "2 pending, 2 partly read, 1 unread, 1 clean\nFolders not opened: 2"
+	want := "2 pending, 2 partial, 1 error, 1 clean | ! 2 unopened"
 	if !strings.Contains(screen, want) {
 		t.Errorf("screen = %q, want %q", screen, want)
 	}

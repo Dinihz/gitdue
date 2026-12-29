@@ -13,17 +13,13 @@ func (m model) repositories() []status.Repository {
 // list is the titles and the rows that fit, with the selected one among them.
 func (m model) list() []string {
 	repositories := m.repositories()
-	if len(repositories) == 0 {
-		return nil
-	}
-
 	rows := make([]row, len(repositories))
 	for index, repository := range repositories {
 		rows[index] = rowOf(repository)
 	}
 
-	table := newTable(m.method, m.width, rows)
-	lines := []string{table.line("     ", titles)}
+	table := newTable(m.method, m.width-2, rows)
+	lines := []string{table.line("  ST ", titles)}
 	for index := m.top; index < min(m.top+m.pageSize(), len(rows)); index++ {
 		cursor := "  "
 		if index == m.selected {
@@ -36,18 +32,18 @@ func (m model) list() []string {
 	return lines
 }
 
-// pageSize is how many rows fit. Before the size is known, all of them do.
+// pageSize leaves out the two borders of the list and the column titles.
 func (m model) pageSize() int {
-	if m.height <= 0 {
-		return max(1, len(m.repositories()))
-	}
+	height, _ := m.boxHeights()
 
-	const titleLines = 1
-
-	return max(1, m.height-len(m.above())-titleLines-len(m.footer()))
+	return max(1, height-3)
 }
 
 func (m model) move(key string) model {
+	if len(m.repositories()) == 0 {
+		return m
+	}
+
 	page, all := m.pageSize(), len(m.repositories())
 	half := max(1, page/2)
 	steps := map[string]int{
@@ -62,7 +58,13 @@ func (m model) move(key string) model {
 
 // scrolled keeps the selection inside the list and on the screen.
 func (m model) scrolled() model {
-	count, page := len(m.repositories()), m.pageSize()
+	count := len(m.repositories())
+	if count == 0 {
+		m.selected, m.top = 0, 0
+		return m
+	}
+
+	page := m.pageSize()
 	m.selected = max(0, min(m.selected, count-1))
 	m.top = max(min(m.top, m.selected), m.selected-page+1)
 	m.top = max(0, min(m.top, count-page))

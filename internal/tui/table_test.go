@@ -53,7 +53,7 @@ func TestOnlyACleanRepositoryIsMarkedClean(t *testing.T) {
 		"anvil": {"!", "anvil", "-", "-", "-", "could", "not", "read", "-"},
 		"quill": {".", "quill", "0", "-", "0", "0"},
 	} {
-		got := strings.Fields(strings.TrimPrefix(lineWith(t, lines, name), ">"))
+		got := strings.Fields(strings.TrimPrefix(strings.Trim(lineWith(t, lines, name), "│"), ">"))
 		if !slices.Equal(got, want) {
 			t.Errorf("row of %s = %q, want %q", name, got, want)
 		}
@@ -75,7 +75,7 @@ func TestLongNamesGiveRoomToTheReasonsAndKeepTheirEnd(t *testing.T) {
 
 	lines := screenAt(80, crowded(2))
 
-	row := lineWith(t, lines, "no remote, 2 branches, 1 detached commit")
+	row := lineWith(t, lines, "no remote, 2 branches")
 	if !strings.Contains(row, "...") || !strings.Contains(row, "-site") || !strings.Contains(row, "ens ") {
 		t.Errorf("row = %q, want both names cut at the start", row)
 	}
@@ -130,7 +130,7 @@ func TestWideCharactersKeepColumnsAlignedAndInsideTheScreen(t *testing.T) {
 		want := method.StringWidth(title[:strings.Index(title, "STASHES")])
 
 		for _, row := range lines[header+1 : header+1+len(result.Repositories)] {
-			if got := method.StringWidth(row) - 1; got != want {
+			if got := method.StringWidth(strings.TrimRight(row, " │")) - 1; got != want {
 				t.Errorf("method %d: stashes of %q at column %d, want %d", method, row, got, want)
 			}
 		}

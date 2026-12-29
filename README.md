@@ -29,14 +29,18 @@ gitdue --version         # print the version
 gitdue looks for folders with a `.git` entry. It skips `node_modules` and does
 not follow links found inside the folder.
 
-The terminal UI shows how many repositories are pending, partly read, unread and
+The terminal UI shows how many repositories are pending, partial, in error and
 clean, and how many folders it could not open. A repository both pending and
 partly read counts in both.
 
 Below the totals, it lists the repositories, marked `*` pending, `~` partly read,
-`*~` both, `!` unread and `.` clean. Move with the arrows or `j`/`k`, `g`/`G` or
-Home/End, PgUp/PgDn and Ctrl+d/Ctrl+u. Press `q` or Ctrl+C to quit. It needs a terminal:
-when the input or output is redirected, use `--once`.
+`*~` both, `!` not read and `.` clean. Below the list, it shows the details of
+the selected one: path, branch and upstream, files by type, unpushed work,
+stashes, last commit, last fetch, and the error or warnings. When they do not
+fit, the last line says how many are left out. Move with the arrows or `j`/`k`,
+`g`/`G` or Home/End, PgUp/PgDn and Ctrl+d/Ctrl+u. Press `q` or Ctrl+C to quit.
+It needs a terminal, and 80x24 or more to show everything: when the input or
+output is redirected, use `--once`.
 
 Exit codes:
 

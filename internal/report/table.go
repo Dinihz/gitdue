@@ -12,6 +12,9 @@ import (
 	"github.com/Dinihz/gitdue/internal/status"
 )
 
+// NoRemote is the reason of a repository that has nowhere to push to.
+const NoRemote = "no remote"
+
 // unknown stands for a value that does not exist or could not be read, never zero.
 const unknown = "-"
 
@@ -51,8 +54,8 @@ func cells(repository status.Repository) []string {
 		behind,
 		Unpushed(repository),
 		strconv.Itoa(repository.Activity.Stashes),
-		day(repository.Activity.LastCommit),
-		day(repository.Activity.LastFetch),
+		Day(repository.Activity.LastCommit),
+		Day(repository.Activity.LastFetch),
 	}
 }
 
@@ -84,7 +87,7 @@ func Unpushed(repository status.Repository) string {
 	var reasons []string
 
 	if repository.Unpushed.NoRemote {
-		reasons = append(reasons, "no remote")
+		reasons = append(reasons, NoRemote)
 	}
 	reasons = addCount(reasons, len(repository.Unpushed.Branches), "branch", "branches")
 	reasons = addCount(reasons, repository.Unpushed.DetachedCommits, "detached commit", "detached commits")
@@ -97,17 +100,24 @@ func Unpushed(repository status.Repository) string {
 }
 
 func addCount(reasons []string, count int, one, many string) []string {
-	switch {
-	case count == 1:
-		return append(reasons, "1 "+one)
-	case count > 1:
-		return append(reasons, fmt.Sprintf("%d %s", count, many))
+	if count == 0 {
+		return reasons
 	}
 
-	return reasons
+	return append(reasons, Counted(count, one, many))
 }
 
-func day(date *time.Time) string {
+// Counted writes a count with the singular or plural of what was counted.
+func Counted(count int, one, many string) string {
+	if count == 1 {
+		return "1 " + one
+	}
+
+	return fmt.Sprintf("%d %s", count, many)
+}
+
+// Day writes the date alone, or "-" when there is none.
+func Day(date *time.Time) string {
 	if date == nil {
 		return unknown
 	}

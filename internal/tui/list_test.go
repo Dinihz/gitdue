@@ -18,7 +18,7 @@ func TestTheSelectionStaysInTheListAndOnTheScreen(t *testing.T) {
 		result.Repositories = append(result.Repositories, status.Repository{Path: fmt.Sprintf("repo-%02d", number)})
 	}
 
-	// At 80x24 there are 17 rows.
+	// At 80x24 there are 8 rows.
 	press := func(code rune) tea.Msg { return tea.KeyPressMsg{Code: code} }
 	text := func(key string) tea.Msg { return tea.KeyPressMsg{Code: []rune(key)[0], Text: key} }
 	control := func(code rune) tea.Msg { return tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl} }
@@ -36,8 +36,8 @@ func TestTheSelectionStaysInTheListAndOnTheScreen(t *testing.T) {
 		{"G then g", []tea.Msg{text("G"), text("g")}, 0},
 		{"G", []tea.Msg{text("G")}, 49},
 		{"home", []tea.Msg{end, press(tea.KeyHome)}, 0},
-		{"pages", []tea.Msg{press(tea.KeyPgDown), press(tea.KeyPgDown), press(tea.KeyPgUp)}, 17},
-		{"half pages", []tea.Msg{control('d'), control('d'), control('d'), control('u')}, 16},
+		{"pages", []tea.Msg{press(tea.KeyPgDown), press(tea.KeyPgDown), press(tea.KeyPgUp)}, 8},
+		{"half pages", []tea.Msg{control('d'), control('d'), control('d'), control('u')}, 8},
 		{"smaller window", []tea.Msg{end, tea.WindowSizeMsg{Width: 80, Height: 12}}, 49},
 		{"narrow window", []tea.Msg{end, tea.WindowSizeMsg{Width: 30, Height: 20}}, 49},
 		{"larger window", []tea.Msg{end, tea.WindowSizeMsg{Width: 80, Height: 40}}, 49},
