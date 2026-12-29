@@ -3,15 +3,22 @@ package status
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Dinihz/gitdue/internal/git"
 )
 
-// Fixed, not the number of CPUs: on a small machine one stuck repository would hold the queue.
-const parallelReads = 8
+const (
+	// Fixed, not the number of CPUs: on a small machine one stuck repository would hold the queue.
+	parallelReads = 8
+	// One limit for all the commands: one for each would add up in a slow repository.
+	repositoryTimeLimit = 10 * time.Second
+)
 
 // Repository is one row of the result. When Err is set, only Path is also filled.
 type Repository struct {
@@ -34,13 +41,13 @@ func (r Repository) Pending() bool {
 
 // Collect reads every path: first the pending ones, then those not fully read, then the clean.
 func Collect(ctx context.Context, paths []string) []Repository {
-	repositories := readAll(ctx, paths)
+	repositories := readAll(ctx, paths, repositoryTimeLimit)
 	sortRepositories(repositories)
 
 	return repositories
 }
 
-func readAll(ctx context.Context, paths []string) []Repository {
+func readAll(ctx context.Context, paths []string, limit time.Duration) []Repository {
 	repositories := make([]Repository, len(paths))
 	slots := make(chan struct{}, parallelReads)
 
@@ -49,12 +56,27 @@ func readAll(ctx context.Context, paths []string) []Repository {
 		slots <- struct{}{}
 		readers.Go(func() {
 			defer func() { <-slots }()
-			repositories[index] = read(ctx, path)
+			repositories[index] = readWithin(ctx, path, limit)
 		})
 	}
 	readers.Wait()
 
 	return repositories
+}
+
+// The limit starts here, so the wait for a free slot does not count.
+func readWithin(ctx context.Context, path string, limit time.Duration) Repository {
+	tooSlow := fmt.Errorf("took longer than %g seconds", limit.Seconds())
+	ctx, cancel := context.WithTimeoutCause(ctx, limit, tooSlow)
+	defer cancel()
+
+	repository := read(ctx, path)
+	// The cause tells the limit apart from a caller that canceled.
+	if repository.Err != nil && errors.Is(context.Cause(ctx), tooSlow) {
+		return Repository{Path: path, Err: fmt.Errorf("read %s: %w", path, tooSlow)}
+	}
+
+	return repository
 }
 
 // Any failed reading makes an error row: a partial one could pass for clean.

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Shorter than the time limit of git, which would end a stuck reading by itself.
+// Shorter than the limit of a repository, which would end a stuck reading by itself.
 const startDeadline = 5 * time.Second
 
 func TestCollectReadsTheOthersWhileOneRepositoryIsStuck(t *testing.T) {
@@ -69,11 +69,6 @@ type heldReads struct {
 func holdStuckRepositories(t *testing.T, paths []string) heldReads {
 	t.Helper()
 
-	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	folder := t.TempDir()
 	reads := heldReads{
 		startedFolder: t.TempDir(),
@@ -88,11 +83,7 @@ stuck-*) while [ ! -e "$RELEASE_FILE" ]; do sleep 0.02; done ;;
 esac
 exec "$REAL_GIT" "$@"
 `
-	if err := os.WriteFile(filepath.Join(folder, "git"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", folder+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("REAL_GIT", realGit)
+	useFakeGit(t, script)
 	t.Setenv("STARTED_FOLDER", reads.startedFolder)
 	t.Setenv("RELEASE_FILE", reads.releaseFile)
 
@@ -108,6 +99,24 @@ exec "$REAL_GIT" "$@"
 	})
 
 	return reads
+}
+
+// The script runs in place of git and finds the real one in $REAL_GIT.
+func useFakeGit(t *testing.T, script string) {
+	t.Helper()
+
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", folder+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("REAL_GIT", realGit)
 }
 
 func (r heldReads) started(t *testing.T) int {

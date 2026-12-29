@@ -13,11 +13,8 @@ import (
 	"time"
 )
 
-const (
-	commandTimeout = 10 * time.Second
-	// A child of git can keep the output open after git itself was killed.
-	waitDelay = time.Second
-)
+// A child of git can keep the output open after git itself was killed.
+const waitDelay = time.Second
 
 // Inherited from a hook or a shell, these would make git read another repository.
 var redirectingVariables = []string{
@@ -38,9 +35,6 @@ func run(ctx context.Context, repository string, arguments ...string) (string, e
 
 // Git can succeed and still say on stderr that it left something out.
 func runWithWarnings(ctx context.Context, repository string, arguments ...string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
-	defer cancel()
-
 	description := fmt.Sprintf("run git %s in %s", strings.Join(arguments, " "), repository)
 
 	realPath, err := resolvePath(repository)

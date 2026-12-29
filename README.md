@@ -85,6 +85,9 @@ rest.
 
 ## Warnings
 
+- Each repository has 10 seconds to be read. A slower one appears under
+  **Could not read**.
+- Commits kept after `git submodule deinit` are not shown.
 - `BEHIND` is only as current as the last fetch. gitdue never fetches, on
   purpose.
 - Run gitdue only on repositories you trust. A repository's own configuration
