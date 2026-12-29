@@ -38,7 +38,9 @@ type Divergence struct {
 
 // ReadStatus reads the branch and file status of the repository at the given folder.
 func ReadStatus(ctx context.Context, repository string) (Status, error) {
-	output, warnings, err := runWithWarnings(ctx, repository, "status", "--porcelain=v2", "--branch", "--ahead-behind")
+	// Git settings can hide changes in submodules, work that may exist only here.
+	output, warnings, err := runWithWarnings(ctx, repository, "status", "--porcelain=v2", "--branch", "--ahead-behind",
+		"--ignore-submodules=none")
 	if err != nil {
 		return Status{}, err
 	}

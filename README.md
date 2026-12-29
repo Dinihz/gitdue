@@ -55,8 +55,9 @@ rest.
 - `BRANCH`: the checked out branch, or `(detached)`.
 - `CHANGED`: entries `git status` reports as changed, added, deleted, renamed,
   copied, conflicted or untracked. An untracked folder counts as one. Files
-  ignored by Git (`.gitignore`) are not counted. Untracked files are not counted
-  if your Git configuration hides them (`status.showUntrackedFiles=no`). If some
+  ignored by Git (`.gitignore`) are not counted. Git settings that hide new files
+  or submodules do not change this, except for a submodule inside another
+  submodule: its work may show only in the rows of those submodules. If some
   files could not be read, `1+` means at least one, and `-` means none were found
   but the count is unknown.
 - `AHEAD`, `BEHIND`: commits only the current branch has, and commits only its

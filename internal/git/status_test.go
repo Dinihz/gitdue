@@ -128,13 +128,17 @@ func TestParseStatusCountsEachKindOfFile(t *testing.T) {
 	}
 }
 
-func TestReadStatusFollowsTheUntrackedFilesSettingOfTheUser(t *testing.T) {
+func TestReadStatusCountsNewFilesWhateverTheUntrackedFilesSetting(t *testing.T) {
 	repository := makeClone(t)
-	if err := os.WriteFile(filepath.Join(repository, "new file.txt"), nil, 0o644); err != nil {
+	folder := filepath.Join(repository, "new folder")
+	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeFile(t, filepath.Join(folder, "first"), "work")
+	writeFile(t, filepath.Join(folder, "second"), "work")
 
-	for setting, want := range map[string]int{"normal": 1, "no": 0} {
+	// "no" would hide the folder and "all" would count each of its files.
+	for _, setting := range []string{"no", "all"} {
 		runGit(t, repository, "config", "status.showUntrackedFiles", setting)
 
 		status, err := ReadStatus(context.Background(), repository)
@@ -142,9 +146,38 @@ func TestReadStatusFollowsTheUntrackedFilesSettingOfTheUser(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if status.Files.Untracked != want {
-			t.Errorf("showUntrackedFiles=%s: untracked = %d, want %d", setting, status.Files.Untracked, want)
+		if status.Files.Untracked != 1 {
+			t.Errorf("showUntrackedFiles=%s: untracked = %d, want 1", setting, status.Files.Untracked)
 		}
+	}
+}
+
+func TestReadStatusCountsSubmoduleWorkThatSettingsIgnore(t *testing.T) {
+	library := makeClone(t)
+	writeFile(t, filepath.Join(library, "file"), "original")
+	runGit(t, library, "add", "file")
+	runGit(t, library, "commit", "-m", "add file")
+
+	repository := makeClone(t)
+	for _, name := range []string{"moved", "edited", "added"} {
+		runGit(t, repository, "-c", "protocol.file.allow=always", "submodule", "add", library, name)
+		runGit(t, repository, "config", "-f", ".gitmodules", "submodule."+name+".ignore", "all")
+	}
+	runGit(t, repository, "add", ".gitmodules")
+	runGit(t, repository, "commit", "-m", "add submodules")
+	runGit(t, repository, "config", "diff.ignoreSubmodules", "all")
+	runGit(t, filepath.Join(repository, "moved"), "commit", "--allow-empty", "-m", "local")
+	writeFile(t, filepath.Join(repository, "edited", "file"), "changed")
+	runGit(t, filepath.Join(repository, "added"), "config", "status.showUntrackedFiles", "no")
+	writeFile(t, filepath.Join(repository, "added", "new"), "work")
+
+	status, err := ReadStatus(context.Background(), repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (FileCounts{Changed: 3}); status.Files != want {
+		t.Errorf("files = %+v, want %+v", status.Files, want)
 	}
 }
 
