@@ -20,7 +20,7 @@ func (m model) list() []string {
 
 	table := newTable(m.method, m.width-2, rows)
 	lines := []string{table.line("  ST ", titles)}
-	for index := m.top; index < min(m.top+m.pageSize(), len(rows)); index++ {
+	for index := m.top; index < min(m.top+m.listRows(), len(rows)); index++ {
 		cursor := "  "
 		if index == m.selected {
 			cursor = "> "
@@ -32,42 +32,58 @@ func (m model) list() []string {
 	return lines
 }
 
-// pageSize leaves out the two borders of the list and the column titles.
-func (m model) pageSize() int {
-	height, _ := m.boxHeights()
-
-	return max(1, height-3)
+// listRows leaves out the two borders of the list and the column titles.
+func (m model) listRows() int {
+	return max(1, m.boxHeight(listPane)-3)
 }
 
+// detailRows leaves out the two borders of the details.
+func (m model) detailRows() int {
+	return max(1, m.boxHeight(detailsPane)-2)
+}
+
+// move scrolls the details or changes the selection, whichever has the focus.
 func (m model) move(key string) model {
-	if len(m.repositories()) == 0 {
+	if m.focus == detailsPane {
+		// A page is one line short: the notice of missing lines takes the last row.
+		m.detailTop += stepOf(key, max(1, m.detailRows()-1), len(m.details()))
 		return m
 	}
 
-	page, all := m.pageSize(), len(m.repositories())
+	count := len(m.repositories())
+	selected := max(0, min(m.selected+stepOf(key, m.listRows(), count), count-1))
+	if selected != m.selected {
+		m.selected, m.detailTop = selected, 0
+	}
+
+	return m
+}
+
+// stepOf is how many lines the key moves, or zero for a key that does not move.
+func stepOf(key string, page, all int) int {
 	half := max(1, page/2)
 	steps := map[string]int{
 		"up": -1, "k": -1, "down": 1, "j": 1,
 		"pgup": -page, "pgdown": page, "ctrl+u": -half, "ctrl+d": half,
 		"home": -all, "g": -all, "end": all, "G": all,
 	}
-	m.selected += steps[key]
 
-	return m
+	return steps[key]
 }
 
-// scrolled keeps the selection inside the list and on the screen.
+// scrolled keeps the selection on the screen and the details inside their ends.
 func (m model) scrolled() model {
 	count := len(m.repositories())
 	if count == 0 {
-		m.selected, m.top = 0, 0
+		m.selected, m.top, m.detailTop = 0, 0, 0
 		return m
 	}
 
-	page := m.pageSize()
+	page := m.listRows()
 	m.selected = max(0, min(m.selected, count-1))
 	m.top = max(min(m.top, m.selected), m.selected-page+1)
 	m.top = max(0, min(m.top, count-page))
+	m.detailTop = max(0, min(m.detailTop, len(m.details())-m.detailRows()))
 
 	return m
 }

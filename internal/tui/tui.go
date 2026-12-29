@@ -4,7 +4,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -53,6 +52,33 @@ type model struct {
 	// selected and top are positions in the list of repositories.
 	selected int
 	top      int
+	focus    pane
+	// expanded gives the focused pane the height of both.
+	expanded bool
+	// detailTop is the first line of the details on the screen.
+	detailTop int
+}
+
+// press changes the focus or the size of the panes, and leaves the rest to move.
+func (m model) press(key string) model {
+	if len(m.repositories()) == 0 {
+		return m
+	}
+
+	switch key {
+	case "tab", "enter":
+		m.focus = detailsPane - m.focus
+	case "h", "esc":
+		m.focus = listPane
+	case "l":
+		m.focus = detailsPane
+	case "+":
+		m.expanded = !m.expanded
+	default:
+		return m.move(key)
+	}
+
+	return m
 }
 
 type spinnerTick struct{}
@@ -71,7 +97,7 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if key := message.String(); key == "q" || key == "ctrl+c" {
 			return m, tea.Quit
 		}
-		m = m.move(message.String())
+		m = m.press(message.String())
 	case tea.WindowSizeMsg:
 		m.width, m.height = message.Width, message.Height
 	case tea.ModeReportMsg:
@@ -131,7 +157,7 @@ func (m model) footer() []string {
 		return m.wrap("q quit")
 	}
 
-	return m.wrap("j/k move  g/G first/last  PgUp/PgDn page  Ctrl+d/u half  q quit")
+	return m.wrap("j/k move  g/G ends  PgUp/PgDn page  Ctrl+d/u half  Tab/h/l pane  + full  q quit")
 }
 
 // The totals must never be cut: they take their own line when one is not enough.
@@ -161,43 +187,6 @@ func (m model) wrap(text string) []string {
 	}
 
 	return strings.Split(text, "\n")
-}
-
-// boxHeights splits what the header and the footer leave between the two boxes.
-func (m model) boxHeights() (list, details int) {
-	height := m.height - len(m.header()) - len(m.footer())
-
-	return height - height/2, height / 2
-}
-
-func (m model) boxes() []string {
-	listHeight, detailsHeight := m.boxHeights()
-	selected := m.repositories()[m.selected]
-
-	title := fmt.Sprintf("[1] Repositories (%d)", len(m.repositories()))
-	lines := m.box(title, m.list(), listHeight)
-
-	title = "[2] Details: " + report.Escape(filepath.Base(selected.Path))
-	details := fitted(m.details(), detailsHeight-2)
-
-	return append(lines, m.box(title, details, detailsHeight)...)
-}
-
-// box frames the lines with the title, filling or leaving out lines to fit the height.
-func (m model) box(title string, lines []string, height int) []string {
-	inner := max(0, m.width-2)
-	title = keepStart(m.method, "─ "+title+" ", inner)
-	framed := []string{"┌" + title + strings.Repeat("─", inner-m.method.StringWidth(title)) + "┐"}
-
-	for index := range max(0, height-2) {
-		line := ""
-		if index < len(lines) {
-			line = keepStart(m.method, lines[index], inner)
-		}
-		framed = append(framed, "│"+line+strings.Repeat(" ", max(0, inner-m.method.StringWidth(line)))+"│")
-	}
-
-	return append(framed, "└"+strings.Repeat("─", inner)+"┘")
 }
 
 // A repository may be both pending and partly read, so it counts in both.

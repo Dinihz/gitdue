@@ -37,8 +37,11 @@ Below the totals, it lists the repositories, marked `*` pending, `~` partly read
 `*~` both, `!` not read and `.` clean. Below the list, it shows the details of
 the selected one: path, branch and upstream, files by type, unpushed work,
 stashes, last commit, last fetch, and the error or warnings. When they do not
-fit, the last line says how many are left out. Move with the arrows or `j`/`k`,
-`g`/`G` or Home/End, PgUp/PgDn and Ctrl+d/Ctrl+u. Press `q` or Ctrl+C to quit.
+fit, the last line says how many are left out. The list or the details has the
+focus, shown by `*` in its title: Tab or Enter switches, `h` or Esc goes to the
+list and `l` to the details. The arrows or `j`/`k`, `g`/`G` or Home/End,
+PgUp/PgDn and Ctrl+d/Ctrl+u move in the focused one, and `+` gives it the whole
+height or gives it back. Press `q` or Ctrl+C to quit.
 It needs a terminal, and 80x24 or more to show everything: when the input or
 output is redirected, use `--once`.
 

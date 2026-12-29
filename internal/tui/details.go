@@ -2,8 +2,11 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Dinihz/gitdue/internal/git"
 	"github.com/Dinihz/gitdue/internal/report"
@@ -28,7 +31,7 @@ func (m model) details() []string {
 	for _, part := range fieldsOf(m.repositories()[m.selected]) {
 		label := part.label + ":"
 		for _, value := range part.values {
-			for line := range strings.SplitSeq(m.method.Hardwrap(value, width, true), "\n") {
+			for _, line := range wrapped(m.method, value, width) {
 				lines = append(lines, " "+pad(label, labelWidth)+line)
 				label = ""
 			}
@@ -36,6 +39,18 @@ func (m model) details() []string {
 	}
 
 	return lines
+}
+
+// Some terminals draw emoji such as keycaps wider than the program counts, and
+// Hardwrap can too: narrow the limit until each line fits by both measures.
+func wrapped(method ansi.Method, text string, width int) []string {
+	for limit := width; ; limit-- {
+		lines := strings.Split(method.Hardwrap(text, limit, true), "\n")
+		tooWide := func(line string) bool { return max(ansi.StringWidthWc(line), ansi.StringWidth(line)) > width }
+		if limit <= 1 || !slices.ContainsFunc(lines, tooWide) {
+			return lines
+		}
+	}
 }
 
 // fitted says how many lines are left out instead of dropping them in silence.
