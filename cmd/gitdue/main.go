@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime/debug"
 
+	"github.com/Dinihz/gitdue/internal/git"
 	"github.com/Dinihz/gitdue/internal/report"
 	"github.com/Dinihz/gitdue/internal/scan"
 	"github.com/Dinihz/gitdue/internal/status"
@@ -92,9 +93,15 @@ func printReport(folder string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 
+	repositories, interrupted := collect(found.Repositories)
+	if interrupted {
+		fmt.Fprintln(stderr, "gitdue: interrupted, so there is no report")
+		return exitFailure
+	}
+
 	err = report.Write(stdout, report.Report{
 		Folder:       folder,
-		Repositories: status.Collect(context.Background(), found.Repositories),
+		Repositories: repositories,
 		Unopened:     found.Unopened,
 	})
 	if err != nil {
@@ -103,6 +110,16 @@ func printReport(folder string, stdout, stderr io.Writer) int {
 	}
 
 	return 0
+}
+
+// Signals are caught only while git runs: the search and the printing still end at once.
+func collect(paths []string) ([]status.Repository, bool) {
+	ctx, stop := git.NotifyInterrupt(context.Background())
+	defer stop()
+
+	repositories := status.Collect(ctx, paths)
+
+	return repositories, ctx.Err() != nil
 }
 
 func printUsage(flags *flag.FlagSet, output io.Writer) {

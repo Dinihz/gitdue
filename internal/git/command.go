@@ -4,6 +4,7 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -53,10 +54,17 @@ func runWithWarnings(ctx context.Context, repository string, arguments ...string
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 	command.WaitDelay = waitDelay
+	startInOwnGroup(command)
 
 	err = command.Run()
 	if err == nil {
 		return stdout.String(), stderr.String(), nil
+	}
+
+	// Git may be gone while a program it started holds the output: Cancel is not called then.
+	if command.Process != nil && (ctx.Err() != nil || errors.Is(err, exec.ErrWaitDelay)) {
+		// The read has already failed, and there is nothing else to try.
+		_ = stopGroup(command)
 	}
 
 	if ctx.Err() != nil {
