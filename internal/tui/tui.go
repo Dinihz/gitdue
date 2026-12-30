@@ -37,7 +37,9 @@ func Run(ctx context.Context, folder string, read func(show func(Result)) Result
 	// Send returns at once after the program ended, so a late reading never blocks.
 	show := func(result Result) { program.Send(result) }
 
-	program = tea.NewProgram(model{folder: folder, read: func() Result { return read(show) }},
+	screen := model{folder: folder, read: func() Result { return read(show) },
+		again: reloadCommand(read, func(message tea.Msg) { program.Send(message) })}
+	program = tea.NewProgram(screen,
 		// Signals belong to the caller: Bubble Tea alone leaves some uncaught.
 		tea.WithContext(ctx), tea.WithoutSignalHandler())
 
@@ -51,11 +53,15 @@ func Run(ctx context.Context, folder string, read func(show func(Result)) Result
 type model struct {
 	folder string
 	read   func() Result
+	// again reads once more, for a reload.
+	again tea.Cmd
 	// result is nil while reading.
-	result *Result
-	frame  int
-	width  int
-	height int
+	result  *Result
+	reload  reload
+	overlay overlay
+	frame   int
+	width   int
+	height  int
 	// method is how the renderer measures text: cells would not align otherwise.
 	method ansi.Method
 	// selected and top are positions in the list of repositories.
@@ -71,8 +77,20 @@ type model struct {
 	filter    filter
 }
 
-// press runs a shortcut: of the filter, of the panes or of the movement.
-func (m model) press(key string) model {
+// press runs a shortcut, of which only the reload has something to wait for.
+func (m model) press(key string) (model, tea.Cmd) {
+	switch {
+	case key == "r":
+		return m.startReload()
+	case m.overlay.kind != noOverlay || overlayKeys[key] != noOverlay:
+		return m.pressOverlay(key), nil
+	}
+
+	return m.pressInList(key), nil
+}
+
+// pressInList runs a shortcut of the filter, of the panes or of the movement.
+func (m model) pressInList(key string) model {
 	if len(m.allRepositories()) == 0 {
 		return m
 	}
@@ -138,6 +156,8 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	var command tea.Cmd
+
 	switch message := message.(type) {
 	case tea.KeyPressMsg:
 		key := message.String()
@@ -147,7 +167,7 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if m.filter.typing {
 			m = m.edit(message)
 		} else {
-			m = m.press(key)
+			m, command = m.press(key)
 		}
 	case tea.PasteMsg:
 		if m.filter.typing {
@@ -162,6 +182,10 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case Result:
 		m = m.received(message)
+	case reloadProgress:
+		m = m.progressed(message)
+	case reloadDone:
+		m = m.reloaded(Result(message))
 	case spinnerTick:
 		if m.result == nil {
 			m.frame = (m.frame + 1) % len(spinnerFrames)
@@ -172,7 +196,7 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	// Details must not change while they are being read.
 	m.chosen = m.chosen || m.focus == detailsPane
 
-	return m.scrolled(), nil
+	return m.scrolled().overlayScrolled(), command
 }
 
 // received takes what was read so far, which may move every row.
@@ -191,6 +215,10 @@ func (m model) View() tea.View {
 }
 
 func (m model) screen() []string {
+	// The boxes need the size of the terminal, which arrives right after the start.
+	if m.overlay.kind != noOverlay && m.width > 0 {
+		return m.overlayScreen()
+	}
 	if len(m.repositories()) == 0 {
 		return append(m.message(), m.footer()...)
 	}
@@ -212,6 +240,9 @@ func (m model) message() []string {
 	case m.result == nil:
 		return m.wrap(title + "\n\n" + spinnerFrames[m.frame] + " Reading...\n")
 	case m.result.Err != nil:
+		if m.reload.running {
+			title += "\n\nReloading..."
+		}
 		return m.wrap(title + "\n\nSearch failed: " + report.Escape(m.result.Err.Error()) + "\n")
 	case len(m.result.Repositories) > 0 || m.result.Unread > 0:
 		return append(m.header(), m.wrap("\n"+m.emptyMessage()+"\n")...)
@@ -221,25 +252,33 @@ func (m model) message() []string {
 }
 
 func (m model) footer() []string {
+	const always = "u dirs  r reload  ? help  q quit"
+
 	switch {
 	case m.filter.typing:
 		return []string{m.prompt()}
 	case len(m.allRepositories()) == 0:
-		return m.wrap("q quit")
+		return m.wrap(always)
 	case len(m.repositories()) > 0:
-		return m.wrap("j/k move  Tab pane  / filter  f scope  + full  q quit")
+		return m.wrap("j/k move  Tab pane  / filter  f scope  + full  " + always)
 	case m.filter.query != "":
-		return m.wrap("/ filter  f scope  Esc clear  q quit")
+		return m.wrap("/ filter  f scope  Esc clear  " + always)
 	}
 
-	return m.wrap("/ filter  f scope  q quit")
+	return m.wrap("/ filter  f scope  " + always)
 }
 
 const headerName, headerSeparator, tagGap = "gitdue ", " | ", "  "
 
-// The totals must never be cut: they take their own line when one is not enough.
+// header is the totals and, after a failed reload, why they are old.
 func (m model) header() []string {
-	folder, summary, tag := report.Escape(m.folder), totals(*m.result), m.filter.tag()
+	return append(m.totalLines(), m.failureLines()...)
+}
+
+// The totals must never be cut: they take their own line when one is not enough.
+func (m model) totalLines() []string {
+	mark, counts := m.mark(), totals(*m.result)
+	folder, summary, tag := report.Escape(m.folder), mark+counts, m.filter.tag()
 	if m.width == 0 {
 		return []string{headerName + folder + headerSeparator + summary + tagGap + tag}
 	}
@@ -250,7 +289,16 @@ func (m model) header() []string {
 		return []string{line + strings.Repeat(" ", padding) + tag}
 	}
 
-	return append([]string{m.title(folder, tag)}, m.wrap(summary)...)
+	return append([]string{m.title(folder, tag)}, m.summaryLines(mark, counts)...)
+}
+
+// summaryLines gives the mark its own line before it would split a total in two.
+func (m model) summaryLines(mark, counts string) []string {
+	if mark == "" || m.method.StringWidth(mark+counts) <= m.width {
+		return m.wrap(mark + counts)
+	}
+
+	return append(m.wrap(strings.TrimSuffix(mark, " | ")), m.wrap(counts)...)
 }
 
 // title is the first line of a header too long for one: a long filter is cut, not wrapped.

@@ -95,6 +95,59 @@ PATH=` + wrapper + `:$PATH TERM=xterm-256color exec "$0" "$1" <` + device + " >"
 	assertEnds(t, running.childPid)
 }
 
+func TestQuittingDuringAReloadStopsGit(t *testing.T) {
+	t.Parallel()
+
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, fakes := t.TempDir(), t.TempDir()
+	if output, err := exec.Command(realGit, "init", "--quiet", root+"/alpha").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, output)
+	}
+	hang, pidFile := fakes+"/hang", fakes+"/pid"
+	// Git works for the first reading, and hangs once the test asks it to.
+	script := "#!/bin/sh\n[ -e " + hang + " ] || exec " + realGit + ` "$@"` + "\nsleep 30 &\necho $! >" +
+		pidFile + ".new\nmv " + pidFile + ".new " + pidFile + "\nwait\n"
+	if err := os.WriteFile(fakes+"/git", []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	terminal := openTerminal(t)
+	running := &gitdue{command: exec.Command(os.Args[0], root), done: make(chan struct{})}
+	running.command.Env = append(os.Environ(), runAsGitdue+"=1", "TERM=xterm-256color",
+		"PATH="+fakes+string(os.PathListSeparator)+os.Getenv("PATH"))
+	running.command.Stdin, running.command.Stdout, running.command.Stderr = terminal.device, terminal.device, terminal.device
+	if err := running.command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_ = running.command.Wait()
+		close(running.done)
+	}()
+	t.Cleanup(func() {
+		_ = running.command.Process.Kill()
+		<-running.done
+	})
+
+	terminal.waitFor(t, "alpha")
+	if err := os.WriteFile(hang, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := terminal.screen.WriteString("r"); err != nil {
+		t.Fatal(err)
+	}
+	childPid := waitForPid(t, pidFile)
+	if _, err := terminal.screen.WriteString("q"); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := running.wait(t); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+	assertEnds(t, childPid)
+}
+
 func assertLeftTheFullScreen(t *testing.T, output string) {
 	t.Helper()
 
