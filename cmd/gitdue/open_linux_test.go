@@ -37,7 +37,8 @@ func TestQuittingDuringTheReadingRestoresTheTerminalAndStopsGit(t *testing.T) {
 			before := terminal.settings(t)
 			running := startTerminalUI(t, terminal)
 			// A quit before the first frame would leave nothing on the screen to restore.
-			terminal.waitFor(t, "Reading...")
+			// The count replaces "Reading..." at once, and only the changed cells are written.
+			terminal.waitFor(t, "eading")
 			if terminal.settings(t) == before {
 				t.Fatal("the terminal did not change, so restoring it proves nothing")
 			}
@@ -61,6 +62,37 @@ func TestQuittingDuringTheReadingRestoresTheTerminalAndStopsGit(t *testing.T) {
 			assertLeftTheFullScreen(t, terminal.output(t))
 		})
 	}
+}
+
+func TestARepositoryShowsWhileAnotherIsStillBeingRead(t *testing.T) {
+	t.Parallel()
+
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal := openTerminal(t)
+	device := terminal.device.Name()
+	// The fake git that startGitdue put in PATH hangs: only project keeps it.
+	wrapper := t.TempDir()
+	setup := `export FAKE="$(command -v git)" REAL=` + realGit + `
+"$REAL" init --quiet "$1/alpha"
+printf '%s\n' '#!/bin/sh' 'case "$2" in */project) exec "$FAKE" "$@";; esac' 'exec "$REAL" "$@"' >` + wrapper + `/git
+chmod +x ` + wrapper + `/git
+PATH=` + wrapper + `:$PATH TERM=xterm-256color exec "$0" "$1" <` + device + " >" + device + " 2>&1\n"
+	running := startGitdue(t, setup)
+
+	// Not the count read: the screen rewrites only the digit that changes.
+	terminal.waitFor(t, "of 2")
+	terminal.waitFor(t, "alpha")
+	if _, err := terminal.screen.WriteString("q"); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := running.wait(t); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+	assertEnds(t, running.childPid)
 }
 
 func assertLeftTheFullScreen(t *testing.T, output string) {
@@ -123,7 +155,7 @@ func TestNoReadingStartsAfterTheStop(t *testing.T) {
 	reading := newReading(t.Context())
 	reading.stop()
 
-	if repositories := reading.collect([]string{t.TempDir()}); repositories != nil {
+	if repositories := reading.collect([]string{t.TempDir()}, nil); repositories != nil {
 		t.Errorf("repositories = %v, want none read", repositories)
 	}
 }

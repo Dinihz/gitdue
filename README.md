@@ -33,6 +33,9 @@ The terminal UI shows how many repositories are pending, partial, in error and
 clean, and how many folders it could not open. A repository both pending and
 partly read counts in both.
 
+Each repository shows as soon as it is read, and until all are, the header says
+how many were, as in `reading 5 of 8`.
+
 Below the totals, it lists the repositories, marked `*` pending, `~` partly read,
 `*~` both, `!` not read and `.` clean. Below the list, it shows the details of
 the selected one: path, branch and upstream, files by type, unpushed work,

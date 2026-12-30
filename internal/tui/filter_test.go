@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,5 +196,92 @@ func TestALongFilterKeepsTheTotalsAndTheHeight(t *testing.T) {
 				t.Errorf("%s: line of %d columns: %q", name, width, line)
 			}
 		}
+	}
+}
+
+// stillReading is what the screen gets while some repositories are not read yet.
+func stillReading(repositories ...status.Repository) Result {
+	return Result{Repositories: repositories, Unread: 3}
+}
+
+func TestAnUnfinishedReadingShowsItsProgressAndConcludesNothing(t *testing.T) {
+	t.Parallel()
+
+	clean := stillReading(status.Repository{Path: "kiln"}, status.Repository{Path: "loom"})
+	unopened := clean
+	unopened.Unopened = []string{"locked"}
+	cases := []struct {
+		name     string
+		result   Result
+		keys     []tea.Msg
+		progress string
+	}{
+		{"none read", stillReading(), nil, "reading 0 of 3"},
+		{"only clean ones, out of scope", clean, typed("f"), "reading 2 of 5"},
+		{"no match yet", clean, typed("/zz"), "reading 2 of 5"},
+		{"all totals", unopened, nil, "reading 2 of 5"},
+	}
+
+	for _, test := range cases {
+		screen := strings.Join(screenAt(80, test.result, test.keys...), "\n")
+
+		for _, want := range []string{test.progress, " pending, ", " clean"} {
+			if !strings.Contains(screen, want) {
+				t.Errorf("%s: screen =\n%s\nwant %q", test.name, screen, want)
+			}
+		}
+		for _, conclusion := range []string{"No git repositories", "All 2", "No repositories"} {
+			if strings.Contains(screen, conclusion) {
+				t.Errorf("%s: screen =\n%s\nwant no %q", test.name, screen, conclusion)
+			}
+		}
+	}
+	lineWith(t, screenAt(80, unopened), "0 pending, 0 partial, 0 error, 2 clean | ! 1 unopened")
+}
+
+func TestTheSelectionStaysOnTheFirstRowUntilTheUserChoosesOne(t *testing.T) {
+	t.Parallel()
+
+	kiln, loom := status.Repository{Path: "kiln"}, status.Repository{Path: "loom"}
+	pending := status.Repository{Path: "press", Activity: git.Activity{Stashes: 1}}
+	arrival := []tea.Msg{stillReading(pending, kiln, loom)}
+	cases := []struct {
+		name     string
+		keys     []tea.Msg
+		selected string
+	}{
+		{"not moved", arrival, "press"},
+		{"moved", keys(typed("j"), arrival), "loom"},
+		{"moved back to the top", keys(typed("jk"), arrival), "kiln"},
+		{"details read, then back to the list", keys(typed("lh"), arrival), "kiln"},
+		{"filtered, not moved", keys(typed("/o"), arrival, []tea.Msg{escapeKey}), "press"},
+		{"filtered while arriving", keys(typed("j/o"), arrival), "loom"},
+		{"match arrives after the filter", keys(typed("/press"), arrival), "press"},
+	}
+
+	for _, test := range cases {
+		lines := screenAt(80, stillReading(kiln, loom), test.keys...)
+
+		if row := lineWith(t, lines, "│> "); !strings.Contains(row, test.selected) {
+			t.Errorf("%s: selected %q, want %s", test.name, row, test.selected)
+		}
+	}
+}
+
+func TestTheDetailsBeingReadStayWhenRepositoriesArriveAbove(t *testing.T) {
+	t.Parallel()
+
+	partial := manyBranches()
+	partial.Unread = 1
+	anvil := status.Repository{Path: "anvil", Unpushed: partial.Repositories[0].Unpushed}
+	arrival := Result{Repositories: append([]status.Repository{anvil}, partial.Repositories...)}
+	scrolled := typed("ljj")
+
+	before := screenAt(80, partial, scrolled...)
+	after := screenAt(80, partial, keys(scrolled, []tea.Msg{arrival})...)
+
+	lineWith(t, after, "[2] Details: kiln")
+	if got, want := shownDetails(after), shownDetails(before); !slices.Equal(got, want) {
+		t.Errorf("details = %q, want %q", got, want)
 	}
 }

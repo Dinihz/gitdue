@@ -25,12 +25,19 @@ type Result struct {
 	Repositories []status.Repository
 	Unopened     []string
 	Err          error
+	// Unread is how many repositories are still being read.
+	Unread int
 }
 
 // Run shows the screen until the user quits or ctx ends. It calls read outside
 // the loop of the screen and does not wait for it: that is up to the caller.
-func Run(ctx context.Context, folder string, read func() Result) error {
-	program := tea.NewProgram(model{folder: folder, read: read},
+// read may give show what it has so far, any number of times.
+func Run(ctx context.Context, folder string, read func(show func(Result)) Result) error {
+	var program *tea.Program
+	// Send returns at once after the program ended, so a late reading never blocks.
+	show := func(result Result) { program.Send(result) }
+
+	program = tea.NewProgram(model{folder: folder, read: func() Result { return read(show) }},
 		// Signals belong to the caller: Bubble Tea alone leaves some uncaught.
 		tea.WithContext(ctx), tea.WithoutSignalHandler())
 
@@ -54,7 +61,9 @@ type model struct {
 	// selected and top are positions in the list of repositories.
 	selected int
 	top      int
-	focus    pane
+	// chosen means the user moved to a row or read its details: until then the first is selected.
+	chosen bool
+	focus  pane
 	// expanded gives the focused pane the height of both.
 	expanded bool
 	// detailTop is the first line of the details on the screen.
@@ -109,7 +118,10 @@ func (m model) pressInPanes(key string) model {
 	case "+":
 		m.expanded = !m.expanded
 	default:
-		return m.move(key)
+		next := m.move(key)
+		next.chosen = next.chosen || next.selected != m.selected
+
+		return next
 	}
 
 	return m
@@ -149,7 +161,7 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.method = ansi.GraphemeWidth
 		}
 	case Result:
-		m.result = &message
+		m = m.received(message)
 	case spinnerTick:
 		if m.result == nil {
 			m.frame = (m.frame + 1) % len(spinnerFrames)
@@ -157,7 +169,18 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// Details must not change while they are being read.
+	m.chosen = m.chosen || m.focus == detailsPane
+
 	return m.scrolled(), nil
+}
+
+// received takes what was read so far, which may move every row.
+func (m model) received(result Result) model {
+	previous := m.selectedPath()
+	m.result = &result
+
+	return m.reselected(previous, m.chosen)
 }
 
 func (m model) View() tea.View {
@@ -190,7 +213,7 @@ func (m model) message() []string {
 		return m.wrap(title + "\n\n" + spinnerFrames[m.frame] + " Reading...\n")
 	case m.result.Err != nil:
 		return m.wrap(title + "\n\nSearch failed: " + report.Escape(m.result.Err.Error()) + "\n")
-	case len(m.result.Repositories) > 0:
+	case len(m.result.Repositories) > 0 || m.result.Unread > 0:
 		return append(m.header(), m.wrap("\n"+m.emptyMessage()+"\n")...)
 	}
 
@@ -272,6 +295,10 @@ func totals(result Result) string {
 	summary := fmt.Sprintf("%d pending, %d partial, %d error, %d clean", pending, partial, unread, clean)
 	if len(result.Unopened) > 0 {
 		summary += fmt.Sprintf(" | ! %d unopened", len(result.Unopened))
+	}
+	if result.Unread > 0 {
+		read := len(result.Repositories)
+		summary = fmt.Sprintf("reading %d of %d | ", read, read+result.Unread) + summary
 	}
 
 	return summary

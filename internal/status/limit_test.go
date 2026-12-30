@@ -16,9 +16,10 @@ func TestCollectGivesAllTheCommandsOfARepositoryOneLimit(t *testing.T) {
 	paths := append(initRepositories(t, root, "slow", 1), initRepositories(t, root, "other", 1)...)
 	slowDownGit(t)
 
-	repositories := readAll(context.Background(), paths, testLimit)
+	repositories := readAll(context.Background(), paths, testLimit, func([]Repository) {})
 
-	slow, other := repositories[0], repositories[1]
+	// Without a remote the other one is pending, so it sorts before the error.
+	other, slow := repositories[0], repositories[1]
 	if slow.Err == nil || !strings.Contains(slow.Err.Error(), "took longer than 2 seconds") {
 		t.Fatalf("error = %v, want the limit", slow.Err)
 	}
@@ -37,9 +38,9 @@ func TestCollectDoesNotCountTheWaitForASlotInTheLimit(t *testing.T) {
 	paths := append(initRepositories(t, root, "slow", parallelReads), initRepositories(t, root, "other", 1)...)
 	slowDownGit(t)
 
-	repositories := readAll(context.Background(), paths, testLimit)
+	repositories := readAll(context.Background(), paths, testLimit, func([]Repository) {})
 
-	if err := repositories[parallelReads].Err; err != nil {
+	if err := repositories[0].Err; err != nil {
 		t.Errorf("repository that waited: %v", err)
 	}
 }

@@ -32,6 +32,29 @@ func TestCollectReadsTheOthersWhileOneRepositoryIsStuck(t *testing.T) {
 	}
 }
 
+func TestCollectEachShowsTheOthersInOrderBeforeAStuckRepositoryIsRead(t *testing.T) {
+	root := isolateGit(t)
+	paths := initRepositories(t, root, "other", 2)
+	paths = append(paths, initRepositories(t, root, "stuck", 1)...)
+	// One that cannot be read goes after the stuck one, which is pending for having no remote.
+	writeFile(t, filepath.Join(paths[1], ".git", "HEAD"), "broken")
+	reads := holdStuckRepositories(t, paths)
+
+	var shown []Repository
+	for range 2 {
+		select {
+		case shown = <-reads.shown:
+		case <-time.After(startDeadline):
+			t.Fatal("the repositories that were read did not show")
+		}
+	}
+	assertPaths(t, shown, paths[0], paths[1])
+
+	assertPaths(t, reads.release(t), paths[0], paths[2], paths[1])
+	// What was shown before must not change when more is read.
+	assertPaths(t, shown, paths[0], paths[1])
+}
+
 func TestCollectReadsAtMostEightRepositoriesAtOnce(t *testing.T) {
 	root := isolateGit(t)
 	reads := holdStuckRepositories(t, initRepositories(t, root, "stuck", 20))
@@ -63,6 +86,7 @@ type heldReads struct {
 	startedFolder string
 	releaseFile   string
 	result        chan []Repository
+	shown         chan []Repository
 }
 
 // A fake git in PATH holds the readings and leaves one file for each repository it is run in.
@@ -74,6 +98,7 @@ func holdStuckRepositories(t *testing.T, paths []string) heldReads {
 		startedFolder: t.TempDir(),
 		releaseFile:   filepath.Join(folder, "release"),
 		result:        make(chan []Repository, 1),
+		shown:         make(chan []Repository, len(paths)),
 	}
 	// The second argument is the repository: git is always run as `git -C <path> ...`.
 	script := `#!/bin/sh
@@ -90,7 +115,7 @@ exec "$REAL_GIT" "$@"
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reads.result <- Collect(context.Background(), paths)
+		reads.result <- CollectEach(context.Background(), paths, func(read []Repository) { reads.shown <- read })
 	}()
 	// A failed test must not leave git running in folders about to be removed.
 	t.Cleanup(func() {

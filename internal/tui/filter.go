@@ -131,19 +131,40 @@ func (m model) searching(query string) model {
 
 // filteredBy keeps the selected repository when it is still shown, else takes the first.
 func (m model) filteredBy(next filter) model {
-	var previous string
-	if shown := m.repositories(); len(shown) > 0 {
-		previous = shown[m.selected].Path
+	previous := m.selectedPath()
+	// While reading, a row the user did not choose gives way to the first one.
+	keep := m.chosen || m.result.Unread == 0
+	m.filter = next
+
+	return m.reselected(previous, keep)
+}
+
+// selectedPath is empty when nothing is listed.
+func (m model) selectedPath() string {
+	shown := m.repositories()
+	if len(shown) == 0 {
+		return ""
 	}
 
-	m.filter = next
+	return shown[m.selected].Path
+}
+
+// reselected selects previous again if asked to and it is listed, else the first row.
+func (m model) reselected(previous string, keep bool) model {
 	index := slices.IndexFunc(m.repositories(), func(repository status.Repository) bool {
 		return repository.Path == previous
 	})
 	if index < 0 {
-		index, m.detailTop = 0, 0
+		index, m.chosen = 0, false
 	}
+	if !keep {
+		index = 0
+	}
+
 	m.selected = index
+	if m.selectedPath() != previous {
+		m.detailTop = 0
+	}
 
 	return m
 }
@@ -172,6 +193,11 @@ func (m model) prompt() string {
 
 // emptyMessage says why none of the repositories is listed.
 func (m model) emptyMessage() string {
+	// What is still unread may match, or need attention.
+	if m.result.Unread > 0 {
+		return "Nothing to list yet, still reading"
+	}
+
 	if query := m.filter.query; query != "" {
 		const start = `No repositories match "`
 		if m.width > 0 {

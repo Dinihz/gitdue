@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Dinihz/gitdue/internal/git"
@@ -41,27 +40,44 @@ func (r Repository) Pending() bool {
 
 // Collect reads every path: first the pending ones, then those not fully read, then the clean.
 func Collect(ctx context.Context, paths []string) []Repository {
-	repositories := readAll(ctx, paths, repositoryTimeLimit)
-	sortRepositories(repositories)
+	return CollectEach(ctx, paths, func([]Repository) {})
+}
+
+// CollectEach is Collect that also gives show, after each reading, all that was read so far.
+// show gets its own copy in the same order, and is never called twice at once.
+func CollectEach(ctx context.Context, paths []string, show func([]Repository)) []Repository {
+	return readAll(ctx, paths, repositoryTimeLimit, show)
+}
+
+func readAll(ctx context.Context, paths []string, limit time.Duration, show func([]Repository)) []Repository {
+	readings := startReadings(ctx, paths, limit)
+	repositories := make([]Repository, 0, len(paths))
+
+	for range paths {
+		repositories = append(repositories, <-readings)
+		sortRepositories(repositories)
+		show(slices.Clone(repositories))
+	}
 
 	return repositories
 }
 
-func readAll(ctx context.Context, paths []string, limit time.Duration) []Repository {
-	repositories := make([]Repository, len(paths))
+// The channel has room for all, so a slow show does not keep a reading in its slot.
+func startReadings(ctx context.Context, paths []string, limit time.Duration) <-chan Repository {
+	readings := make(chan Repository, len(paths))
 	slots := make(chan struct{}, parallelReads)
 
-	var readers sync.WaitGroup
-	for index, path := range paths {
-		slots <- struct{}{}
-		readers.Go(func() {
-			defer func() { <-slots }()
-			repositories[index] = readWithin(ctx, path, limit)
-		})
-	}
-	readers.Wait()
+	go func() {
+		for _, path := range paths {
+			slots <- struct{}{}
+			go func() {
+				defer func() { <-slots }()
+				readings <- readWithin(ctx, path, limit)
+			}()
+		}
+	}()
 
-	return repositories
+	return readings
 }
 
 // The limit starts here, so the wait for a free slot does not count.
