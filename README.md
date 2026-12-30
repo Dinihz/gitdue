@@ -37,11 +37,19 @@ Below the totals, it lists the repositories, marked `*` pending, `~` partly read
 `*~` both, `!` not read and `.` clean. Below the list, it shows the details of
 the selected one: path, branch and upstream, files by type, unpushed work,
 stashes, last commit, last fetch, and the error or warnings. When they do not
-fit, the last line says how many are left out. The list or the details has the
-focus, shown by `*` in its title: Tab or Enter switches, `h` or Esc goes to the
-list and `l` to the details. The arrows or `j`/`k`, `g`/`G` or Home/End,
-PgUp/PgDn and Ctrl+d/Ctrl+u move in the focused one, and `+` gives it the whole
-height or gives it back. Press `q` or Ctrl+C to quit.
+fit, the last line says how many are left out.
+
+Press `/` and type or paste to list only the repositories whose path inside the
+folder or branch contains the text, ignoring case: Enter keeps the filter and Esc
+clears it. While you type, letters are not shortcuts. `f` changes the scope: all,
+pending and problems (not read or partly read), only problems. The header shows
+the scope and the filter, and its totals always count every repository.
+
+The list or the details has the focus, shown by `*` in its title: Tab or Enter
+switches, `h` goes to the list and `l` to the details. Esc goes from the details
+to the list, and in the list clears the filter. The arrows or `j`/`k`, `g`/`G`
+or Home/End, PgUp/PgDn and Ctrl+d/Ctrl+u move in the focused one, and `+` gives
+it the whole height or gives it back. Press `q` or Ctrl+C to quit.
 It needs a terminal, and 80x24 or more to show everything: when the input or
 output is redirected, use `--once`.
 

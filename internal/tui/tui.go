@@ -20,6 +20,8 @@ var spinnerFrames = []string{"|", "/", "-", `\`}
 
 // Result is what was read under the folder. Err means the folder was not searched.
 type Result struct {
+	// Root is the folder that the repository paths start with.
+	Root         string
 	Repositories []status.Repository
 	Unopened     []string
 	Err          error
@@ -57,18 +59,50 @@ type model struct {
 	expanded bool
 	// detailTop is the first line of the details on the screen.
 	detailTop int
+	filter    filter
 }
 
-// press changes the focus or the size of the panes, and leaves the rest to move.
+// press runs a shortcut: of the filter, of the panes or of the movement.
 func (m model) press(key string) model {
-	if len(m.repositories()) == 0 {
+	if len(m.allRepositories()) == 0 {
 		return m
 	}
 
 	switch key {
+	case "/":
+		m.filter.typing, m.focus = true, listPane
+		return m
+	case "f":
+		next := m.filter
+		next.scope = (next.scope + 1) % scopeCount
+		return m.filteredBy(next)
+	case "esc":
+		return m.back()
+	}
+
+	if len(m.repositories()) == 0 {
+		return m
+	}
+
+	return m.pressInPanes(key)
+}
+
+// back leaves the details first, and only then clears the filter.
+func (m model) back() model {
+	if m.focus == detailsPane {
+		m.focus = listPane
+		return m
+	}
+
+	return m.searching("")
+}
+
+// pressInPanes changes the focus or the size of the panes, and leaves the rest to move.
+func (m model) pressInPanes(key string) model {
+	switch key {
 	case "tab", "enter":
 		m.focus = detailsPane - m.focus
-	case "h", "esc":
+	case "h":
 		m.focus = listPane
 	case "l":
 		m.focus = detailsPane
@@ -94,10 +128,19 @@ func (m model) Init() tea.Cmd {
 func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case tea.KeyPressMsg:
-		if key := message.String(); key == "q" || key == "ctrl+c" {
+		key := message.String()
+		if key == "ctrl+c" || key == "q" && !m.filter.typing {
 			return m, tea.Quit
 		}
-		m = m.press(message.String())
+		if m.filter.typing {
+			m = m.edit(message)
+		} else {
+			m = m.press(key)
+		}
+	case tea.PasteMsg:
+		if m.filter.typing {
+			m = m.insert(message.Content)
+		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = message.Width, message.Height
 	case tea.ModeReportMsg:
@@ -147,37 +190,53 @@ func (m model) message() []string {
 		return m.wrap(title + "\n\n" + spinnerFrames[m.frame] + " Reading...\n")
 	case m.result.Err != nil:
 		return m.wrap(title + "\n\nSearch failed: " + report.Escape(m.result.Err.Error()) + "\n")
+	case len(m.result.Repositories) > 0:
+		return append(m.header(), m.wrap("\n"+m.emptyMessage()+"\n")...)
 	}
 
 	return append(m.header(), m.wrap("\nNo git repositories found\n")...)
 }
 
 func (m model) footer() []string {
-	if len(m.repositories()) == 0 {
+	switch {
+	case m.filter.typing:
+		return []string{m.prompt()}
+	case len(m.allRepositories()) == 0:
 		return m.wrap("q quit")
+	case len(m.repositories()) > 0:
+		return m.wrap("j/k move  Tab pane  / filter  f scope  + full  q quit")
+	case m.filter.query != "":
+		return m.wrap("/ filter  f scope  Esc clear  q quit")
 	}
 
-	return m.wrap("j/k move  g/G ends  PgUp/PgDn page  Ctrl+d/u half  Tab/h/l pane  + full  q quit")
+	return m.wrap("/ filter  f scope  q quit")
 }
+
+const headerName, headerSeparator, tagGap = "gitdue ", " | ", "  "
 
 // The totals must never be cut: they take their own line when one is not enough.
 func (m model) header() []string {
-	const name, separator = "gitdue ", " | "
-
-	folder, summary := report.Escape(m.folder), totals(*m.result)
+	folder, summary, tag := report.Escape(m.folder), totals(*m.result), m.filter.tag()
 	if m.width == 0 {
-		return []string{name + folder + separator + summary}
+		return []string{headerName + folder + headerSeparator + summary + tagGap + tag}
 	}
 
-	room := m.width - len(name) - len(separator) - len(summary)
-	line := name + keepEnd(m.method, folder, room) + separator + summary
-	if m.method.StringWidth(line) <= m.width {
-		return []string{line}
+	room := m.width - len(headerName+headerSeparator+summary+tagGap) - m.method.StringWidth(tag)
+	line := headerName + keepEnd(m.method, folder, room) + headerSeparator + summary
+	if padding := m.width - m.method.StringWidth(line+tag); padding >= len(tagGap) {
+		return []string{line + strings.Repeat(" ", padding) + tag}
 	}
 
-	title := name + keepEnd(m.method, folder, m.width-len(name))
+	return append([]string{m.title(folder, tag)}, m.wrap(summary)...)
+}
 
-	return append([]string{title}, m.wrap(summary)...)
+// title is the first line of a header too long for one: a long filter is cut, not wrapped.
+func (m model) title(folder, tag string) string {
+	room := m.width - len(headerName+tagGap)
+	// A long filter leaves the folder up to a third of the line.
+	tag = keepStart(m.method, tag, room-min(m.method.StringWidth(folder), room/3))
+
+	return headerName + keepEnd(m.method, folder, room-m.method.StringWidth(tag)) + tagGap + tag
 }
 
 // The screen cuts long lines, which would hide the end of an error or a total.

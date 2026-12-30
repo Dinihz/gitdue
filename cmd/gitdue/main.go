@@ -172,7 +172,11 @@ func (r *reading) folder(folder string) tui.Result {
 		return tui.Result{Err: err}
 	}
 
-	return tui.Result{Repositories: r.collect(found.Repositories), Unopened: found.Unopened}
+	return tui.Result{
+		Root:         found.Root,
+		Repositories: r.collect(found.Repositories),
+		Unopened:     found.Unopened,
+	}
 }
 
 func (r *reading) collect(paths []string) []status.Repository {

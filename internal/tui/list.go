@@ -2,7 +2,16 @@ package tui
 
 import "github.com/Dinihz/gitdue/internal/status"
 
+// repositories is what the list shows: the ones in the scope that match the filter.
 func (m model) repositories() []status.Repository {
+	if m.result == nil {
+		return nil
+	}
+
+	return m.filter.matching(m.allRepositories(), m.result.Root)
+}
+
+func (m model) allRepositories() []status.Repository {
 	if m.result == nil || m.result.Err != nil {
 		return nil
 	}
@@ -76,6 +85,7 @@ func (m model) scrolled() model {
 	count := len(m.repositories())
 	if count == 0 {
 		m.selected, m.top, m.detailTop = 0, 0, 0
+		m.focus = listPane
 		return m
 	}
 

@@ -13,6 +13,8 @@ var errNotFolder = errors.New("not a folder")
 
 // Result holds what a search found, each list sorted.
 type Result struct {
+	// Root is the searched folder with its links resolved: the paths start with it.
+	Root         string
 	Repositories []string
 	// Unopened lists the folders skipped for lack of permission, which may hide repositories.
 	Unopened []string
@@ -26,7 +28,7 @@ func Repositories(root string) (Result, error) {
 		return Result{}, fmt.Errorf("resolve %s: %w", root, err)
 	}
 
-	found := search{root: resolvedRoot}
+	found := search{root: resolvedRoot, result: Result{Root: resolvedRoot}}
 	if err := filepath.WalkDir(resolvedRoot, found.visit); err != nil {
 		return Result{}, fmt.Errorf("scan %s: %w", root, err)
 	}

@@ -55,6 +55,10 @@ func TestRepositoriesResolvesALinkedStartingFolder(t *testing.T) {
 	makeLink(t, target, link)
 
 	assertRepositories(t, link, target, []string{"project"})
+
+	if result, err := Repositories(link); err != nil || result.Root != target {
+		t.Errorf("root = %q, error = %v, want %q", result.Root, err, target)
+	}
 }
 
 func TestRepositoriesSkipsAndReportsForbiddenSubfolders(t *testing.T) {
