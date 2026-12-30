@@ -58,8 +58,9 @@ it the whole height or gives it back. Press `q` or Ctrl+C to quit.
 new one is complete, and is marked `OLD DATA` if the search fails. `?` lists every
 key and `u` the folders that could not be opened; Esc closes them.
 
-It needs a terminal, and 80x24 or more to show everything: when the input or
-output is redirected, use `--once`.
+It needs a terminal of at least 40x10, and below 80x24 shows one pane at a time
+(`Enter` opens the details, `Esc` returns). When the input or output is
+redirected, use `--once`.
 
 Exit codes:
 

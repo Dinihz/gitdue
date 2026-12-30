@@ -39,7 +39,7 @@ func TestTheSelectionStaysInTheListAndOnTheScreen(t *testing.T) {
 		{"pages", []tea.Msg{press(tea.KeyPgDown), press(tea.KeyPgDown), press(tea.KeyPgUp)}, 8},
 		{"half pages", []tea.Msg{control('d'), control('d'), control('d'), control('u')}, 8},
 		{"smaller window", []tea.Msg{end, tea.WindowSizeMsg{Width: 80, Height: 12}}, 49},
-		{"narrow window", []tea.Msg{end, tea.WindowSizeMsg{Width: 30, Height: 20}}, 49},
+		{"narrow window", []tea.Msg{end, tea.WindowSizeMsg{Width: 40, Height: 20}}, 49},
 		{"larger window", []tea.Msg{end, tea.WindowSizeMsg{Width: 80, Height: 40}}, 49},
 	}
 

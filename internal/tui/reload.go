@@ -84,10 +84,20 @@ func (m model) failureLines() []string {
 		return nil
 	}
 
-	lines := m.wrap("Reload failed: " + report.Escape(m.reload.failure.Error()))
+	text := "Reload failed: " + report.Escape(m.reload.failure.Error())
+	lines := m.wrap(text)
 	if m.height == 0 {
 		return lines
 	}
 
-	return fitted(lines, max(2, m.height/3))
+	// With no line left the error leaves, not the selected row: OLD DATA already tells.
+	room := min(max(2, m.height/3), m.height-5-len(m.totalLines()))
+	switch {
+	case room <= 0:
+		return nil
+	case room == 1:
+		return []string{keepStart(m.method, text, m.width)}
+	}
+
+	return fitted(lines, room)
 }

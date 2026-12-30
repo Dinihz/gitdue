@@ -89,9 +89,9 @@ func TestLongNamesGiveRoomToTheReasonsAndKeepTheirEnd(t *testing.T) {
 func TestReasonsThatDoNotFitAreVisiblyCut(t *testing.T) {
 	t.Parallel()
 
-	row := lineWith(t, screenAt(70, crowded(2)), "no remote")
+	row := lineWith(t, screenAt(50, crowded(2)), "no remote")
 
-	if !strings.Contains(row, "... 0") {
+	if !strings.HasSuffix(strings.TrimRight(row, " │"), "...") {
 		t.Errorf("row = %q, want the cut reasons to end in an ellipsis", row)
 	}
 }

@@ -18,6 +18,8 @@ const (
 	columnAheadBehind
 	columnUnpushed
 	columnStashes
+	columnLastCommit
+	columnLastFetch
 	columnCount
 )
 
@@ -27,17 +29,21 @@ const (
 	markWidth   = 2
 	ellipsis    = "..."
 	unknown     = "-"
+	// From this width the dates show even when names must be cut.
+	datesWidth = 120
+	// What names keep before a column leaves to make room.
+	roomyRepository, roomyBranch = 16, 10
 )
 
 type row [columnCount]string
 
-var titles = row{"REPOSITORY", "BRANCH", "CHG", "A/B", "UNPUSHED", "STASHES"}
+var titles = row{"REPOSITORY", "BRANCH", "CHG", "A/B", "UNPUSHED", "STASHES", "LAST COMMIT", "LAST FETCH"}
 
 // An unread repository has no values: showing its empty fields would look clean.
 func rowOf(repository status.Repository) row {
 	name := report.Escape(repository.Path)
 	if repository.Err != nil {
-		return row{name, unknown, unknown, unknown, "could not read", unknown}
+		return row{name, unknown, unknown, unknown, "could not read", unknown, unknown, unknown}
 	}
 
 	return row{
@@ -47,6 +53,8 @@ func rowOf(repository status.Repository) row {
 		aheadBehind(repository),
 		report.Unpushed(repository),
 		strconv.Itoa(repository.Activity.Stashes),
+		report.Day(repository.Activity.LastCommit),
+		report.Day(repository.Activity.LastFetch),
 	}
 }
 
@@ -84,25 +92,92 @@ func markOf(repository status.Repository) string {
 
 type table struct {
 	method ansi.Method
-	// screen is the width of the terminal, or zero while unknown.
+	// screen is the width inside the box of the list, or zero while unknown.
 	screen int
 	widths [columnCount]int
+	hidden [columnCount]bool
 	gap    int
 }
 
+// newTable chooses the columns for the width inside the box, and may add the
+// stashes to the reasons in rows.
 func newTable(method ansi.Method, screen int, rows []row) table {
-	result := table{method: method, screen: screen, gap: 2}
-	for _, cells := range append([]row{titles}, rows...) {
-		for column, cell := range cells {
-			result.widths[column] = max(result.widths[column], method.StringWidth(cell))
-		}
+	result := table{method: method, gap: 2}
+	result.hidden[columnLastCommit], result.hidden[columnLastFetch] = true, true
+	result.measure(rows)
+	if screen <= 0 {
+		return result
 	}
 
-	if screen > 0 {
-		result.shrink()
+	result.screen = screen
+	// The borders of the box are the difference to the width of the terminal.
+	terminal := screen + 2
+	switch {
+	case terminal < fullWidth:
+		result.narrow(rows)
+	case terminal > fullWidth:
+		result.widen(terminal)
 	}
+	result.shrink()
 
 	return result
+}
+
+func (t *table) measure(rows []row) {
+	t.widths = [columnCount]int{}
+	for _, cells := range append([]row{titles}, rows...) {
+		for column, cell := range cells {
+			t.widths[column] = max(t.widths[column], t.method.StringWidth(cell))
+		}
+	}
+}
+
+// narrow drops A/B first, as UNPUSHED tells what is ahead, and then STASHES.
+func (t *table) narrow(rows []row) {
+	if t.fits() {
+		return
+	}
+	t.hidden[columnAheadBehind] = true
+	if t.fits() {
+		return
+	}
+
+	t.hidden[columnStashes] = true
+	for index := range rows {
+		rows[index][columnUnpushed] = withStashes(rows[index][columnUnpushed], rows[index][columnStashes])
+	}
+	t.measure(rows)
+}
+
+func (t table) fits() bool {
+	t.gap = 1
+	names := min(t.widths[columnRepository], roomyRepository) + min(t.widths[columnBranch], roomyBranch)
+
+	return t.room()-t.widths[columnUnpushed] >= names
+}
+
+// A stash alone makes a repository pending: without its column it is still a reason.
+func withStashes(reasons, count string) string {
+	stashes, err := strconv.Atoi(count)
+	if err != nil || stashes == 0 {
+		return reasons
+	}
+
+	text := report.Counted(stashes, "stash", "stashes")
+	if reasons == "0" {
+		return text
+	}
+
+	return reasons + ", " + text
+}
+
+// widen adds the dates when they cut no name and no reason, or there is width to spare.
+func (t *table) widen(terminal int) {
+	t.hidden[columnLastCommit], t.hidden[columnLastFetch] = false, false
+	names := t.widths[columnRepository] + t.widths[columnBranch]
+	if terminal < datesWidth && t.room()-t.widths[columnUnpushed] < names {
+		t.hidden[columnLastCommit], t.hidden[columnLastFetch] = true, true
+	}
 }
 
 // The names give up room first: UNPUSHED holds reasons for a repository to be pending.
@@ -123,19 +198,33 @@ func (t *table) shrink() {
 
 // room is what is left for the names and UNPUSHED.
 func (t *table) room() int {
-	fixed := t.widths[columnChanged] + t.widths[columnAheadBehind] + t.widths[columnStashes]
+	room := t.screen - prefixWidth + t.gap
+	for column, width := range t.widths {
+		if t.hidden[column] {
+			continue
+		}
 
-	return t.screen - prefixWidth - t.gap*(columnCount-1) - fixed
+		room -= t.gap
+		if column != columnRepository && column != columnBranch && column != columnUnpushed {
+			room -= width
+		}
+	}
+
+	return room
 }
 
 func (t table) line(prefix string, cells row) string {
-	parts := make([]string, columnCount)
+	var parts []string
 	for column, cell := range cells {
-		parts[column] = t.fit(column, cell)
-		if column < columnCount-1 {
-			parts[column] += strings.Repeat(" ", max(0, t.widths[column]-t.method.StringWidth(parts[column])))
+		if t.hidden[column] {
+			continue
 		}
+
+		text := t.fit(column, cell)
+		parts = append(parts, text+strings.Repeat(" ", max(0, t.widths[column]-t.method.StringWidth(text))))
 	}
+	// The last column needs no padding.
+	parts[len(parts)-1] = strings.TrimRight(parts[len(parts)-1], " ")
 
 	line := prefix + strings.Join(parts, strings.Repeat(" ", t.gap))
 	if t.screen > 0 {

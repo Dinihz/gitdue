@@ -79,11 +79,16 @@ func (m model) overlayScrolled() model {
 
 // overlayHeader has no totals while there is no search that they could be of.
 func (m model) overlayHeader() []string {
-	if m.result == nil || m.result.Err != nil {
-		return m.wrap("gitdue " + report.Escape(m.folder))
+	if m.result != nil && m.result.Err == nil {
+		return m.header()
 	}
 
-	return m.header()
+	lines := m.wrap(m.heading())
+	if m.reload.running {
+		lines = append(lines, "Reloading...")
+	}
+
+	return lines
 }
 
 // overlayRows leaves out the header, the footer and the two borders.
@@ -108,15 +113,19 @@ func (m model) overlayScreen() []string {
 
 // overlayLines is every line of the overlay, wrapped so none is cut.
 func (m model) overlayLines() []string {
-	text := strings.Split(keyHelp, "\n")
+	text, indent := strings.Split(keyHelp, "\n"), ""
 	if m.overlay.kind == unopenedOverlay {
-		text = m.unopenedText()
+		// The rest of a long path is set in, so it does not pass for another folder.
+		text, indent = m.unopenedText(), "  "
 	}
 
 	var lines []string
 	for _, line := range text {
 		// A space before the line and the two borders.
-		for _, part := range wrapped(m.method, line, max(2, m.width-3)) {
+		for index, part := range wrapped(m.method, line, max(2, m.width-3-len(indent))) {
+			if index > 0 {
+				part = indent + part
+			}
 			lines = append(lines, " "+part)
 		}
 	}

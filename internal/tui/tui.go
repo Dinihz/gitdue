@@ -55,7 +55,7 @@ type model struct {
 	read   func() Result
 	// again reads once more, for a reload.
 	again tea.Cmd
-	// result is nil while reading.
+	// result is nil until the first one arrives.
 	result  *Result
 	reload  reload
 	overlay overlay
@@ -160,17 +160,9 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch message := message.(type) {
 	case tea.KeyPressMsg:
-		key := message.String()
-		if key == "ctrl+c" || key == "q" && !m.filter.typing {
-			return m, tea.Quit
-		}
-		if m.filter.typing {
-			m = m.edit(message)
-		} else {
-			m, command = m.press(key)
-		}
+		m, command = m.keyed(message)
 	case tea.PasteMsg:
-		if m.filter.typing {
+		if m.filter.typing && !m.tooSmall() {
 			m = m.insert(message.Content)
 		}
 	case tea.WindowSizeMsg:
@@ -195,8 +187,28 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Details must not change while they are being read.
 	m.chosen = m.chosen || m.focus == detailsPane
+	// Nothing moves while hidden, so it all comes back as it was.
+	if m.tooSmall() {
+		return m, command
+	}
 
 	return m.scrolled().overlayScrolled(), command
+}
+
+// keyed lets only the quit keys work while the window is too small to show anything.
+func (m model) keyed(message tea.KeyPressMsg) (model, tea.Cmd) {
+	key := message.String()
+
+	switch {
+	case key == "ctrl+c" || key == "q" && (!m.filter.typing || m.tooSmall()):
+		return m, tea.Quit
+	case m.tooSmall():
+		return m, nil
+	case m.filter.typing:
+		return m.edit(message), nil
+	}
+
+	return m.press(key)
 }
 
 // received takes what was read so far, which may move every row.
@@ -215,6 +227,9 @@ func (m model) View() tea.View {
 }
 
 func (m model) screen() []string {
+	if m.tooSmall() {
+		return m.tooSmallScreen()
+	}
 	// The boxes need the size of the terminal, which arrives right after the start.
 	if m.overlay.kind != noOverlay && m.width > 0 {
 		return m.overlayScreen()
@@ -234,7 +249,7 @@ func (m model) screen() []string {
 
 // message is the screen when there is no repository to list.
 func (m model) message() []string {
-	title := "gitdue " + report.Escape(m.folder)
+	title := m.heading()
 
 	switch {
 	case m.result == nil:
@@ -243,7 +258,7 @@ func (m model) message() []string {
 		if m.reload.running {
 			title += "\n\nReloading..."
 		}
-		return m.wrap(title + "\n\nSearch failed: " + report.Escape(m.result.Err.Error()) + "\n")
+		return m.searchFailure(title)
 	case len(m.result.Repositories) > 0 || m.result.Unread > 0:
 		return append(m.header(), m.wrap("\n"+m.emptyMessage()+"\n")...)
 	}
@@ -251,21 +266,25 @@ func (m model) message() []string {
 	return append(m.header(), m.wrap("\nNo git repositories found\n")...)
 }
 
-func (m model) footer() []string {
-	const always = "u dirs  r reload  ? help  q quit"
-
-	switch {
-	case m.filter.typing:
-		return []string{m.prompt()}
-	case len(m.allRepositories()) == 0:
-		return m.wrap(always)
-	case len(m.repositories()) > 0:
-		return m.wrap("j/k move  Tab pane  / filter  f scope  + full  " + always)
-	case m.filter.query != "":
-		return m.wrap("/ filter  f scope  Esc clear  " + always)
+// heading names the folder. A small window has one line for it.
+func (m model) heading() string {
+	folder := report.Escape(m.folder)
+	if m.small() {
+		folder = keepEnd(m.method, folder, m.width-len(headerName))
 	}
 
-	return m.wrap("/ filter  f scope  " + always)
+	return headerName + folder
+}
+
+func (m model) searchFailure(title string) []string {
+	lines := m.wrap(title + "\n")
+	failure := m.wrap("Search failed: " + report.Escape(m.result.Err.Error()))
+	if m.small() {
+		// The blank line after the error and the footer stay.
+		failure = fitted(failure, m.height-len(lines)-2)
+	}
+
+	return append(append(lines, failure...), "")
 }
 
 const headerName, headerSeparator, tagGap = "gitdue ", " | ", "  "
@@ -293,12 +312,20 @@ func (m model) totalLines() []string {
 }
 
 // summaryLines gives the mark its own line before it would split a total in two.
+// Totals still too long break at a separator, which keeps "! N unopened" whole.
 func (m model) summaryLines(mark, counts string) []string {
-	if mark == "" || m.method.StringWidth(mark+counts) <= m.width {
+	if m.method.StringWidth(mark+counts) <= m.width {
 		return m.wrap(mark + counts)
 	}
 
-	return append(m.wrap(strings.TrimSuffix(mark, " | ")), m.wrap(counts)...)
+	if m.method.StringWidth(counts) > m.width {
+		counts = strings.ReplaceAll(counts, " | ", "\n")
+	}
+	if mark != "" {
+		counts = strings.TrimSuffix(mark, " | ") + "\n" + counts
+	}
+
+	return m.wrap(counts)
 }
 
 // title is the first line of a header too long for one: a long filter is cut, not wrapped.
@@ -321,10 +348,10 @@ func (m model) wrap(text string) []string {
 
 // A repository may be both pending and partly read, so it counts in both.
 func totals(result Result) string {
-	var pending, partial, unread, clean int
+	var pending, partial, failed, clean int
 	for _, repository := range result.Repositories {
 		if repository.Err != nil {
-			unread++
+			failed++
 			continue
 		}
 
@@ -340,7 +367,7 @@ func totals(result Result) string {
 		}
 	}
 
-	summary := fmt.Sprintf("%d pending, %d partial, %d error, %d clean", pending, partial, unread, clean)
+	summary := fmt.Sprintf("%d pending, %d partial, %d error, %d clean", pending, partial, failed, clean)
 	if len(result.Unopened) > 0 {
 		summary += fmt.Sprintf(" | ! %d unopened", len(result.Unopened))
 	}
