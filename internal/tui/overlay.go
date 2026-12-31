@@ -106,7 +106,9 @@ func (m model) overlayScreen() []string {
 	}
 
 	rows := m.overlayRows()
-	lines := append(m.overlayHeader(), m.box(title, fitted(m.overlayLines()[m.overlay.top:], rows), rows+2)...)
+	shown := fitted(m.overlayLines()[m.overlay.top:], rows)
+	// The overlay takes the keys, so it has the focus.
+	lines := append(m.overlayHeader(), m.box(boxContent{title: title, lines: shown, height: rows + 2, focused: true})...)
 
 	return append(lines, m.wrap(overlayFooter)...)
 }

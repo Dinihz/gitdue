@@ -54,6 +54,9 @@ to the list, and in the list clears the filter. The arrows or `j`/`k`, `g`/`G`
 or Home/End, PgUp/PgDn and Ctrl+d/Ctrl+u move in the focused one, and `+` gives
 it the whole height or gives it back. Press `q` or Ctrl+C to quit.
 
+The focused pane is orange and the selected row is highlighted; set `NO_COLOR`
+to any non-empty value to turn both off.
+
 `r` searches and reads again, without `git fetch`: the old list stays until the
 new one is complete, and is marked `OLD DATA` if the search fails. `?` lists every
 key and `u` the folders that could not be opened; Esc closes them.

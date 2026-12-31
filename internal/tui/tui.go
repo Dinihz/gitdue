@@ -4,6 +4,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -38,7 +39,8 @@ func Run(ctx context.Context, folder string, read func(show func(Result)) Result
 	show := func(result Result) { program.Send(result) }
 
 	screen := model{folder: folder, read: func() Result { return read(show) },
-		again: reloadCommand(read, func(message tea.Msg) { program.Send(message) })}
+		again:  reloadCommand(read, func(message tea.Msg) { program.Send(message) }),
+		styles: stylesFor(os.Getenv("NO_COLOR"))}
 	program = tea.NewProgram(screen,
 		// Signals belong to the caller: Bubble Tea alone leaves some uncaught.
 		tea.WithContext(ctx), tea.WithoutSignalHandler())
@@ -64,6 +66,7 @@ type model struct {
 	height  int
 	// method is how the renderer measures text: cells would not align otherwise.
 	method ansi.Method
+	styles styles
 	// selected and top are positions in the list of repositories.
 	selected int
 	top      int
@@ -220,7 +223,10 @@ func (m model) received(result Result) model {
 }
 
 func (m model) View() tea.View {
-	view := tea.NewView(strings.Join(m.screen(), "\n"))
+	lines := m.screen()
+	m.paintName(lines)
+
+	view := tea.NewView(strings.Join(lines, "\n"))
 	view.AltScreen = true
 
 	return view

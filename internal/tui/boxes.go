@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/Dinihz/gitdue/internal/report"
 )
 
@@ -61,14 +63,16 @@ func (m model) boxes() []string {
 
 	if !m.single() || m.focus == listPane {
 		title := fmt.Sprintf("[1] Repositories (%d)", len(m.repositories()))
-		lines = m.box(m.marked(listPane, title), m.list(), m.boxHeight(listPane))
+		lines = m.box(boxContent{title: m.marked(listPane, title), lines: m.list(), height: m.boxHeight(listPane),
+			focused: m.focus == listPane, highlighted: m.selected - m.top + 1})
 	}
 	if !m.single() || m.focus == detailsPane {
 		selected := m.repositories()[m.selected]
 		title := "[2] Details: " + report.Escape(filepath.Base(selected.Path))
 		height := m.boxHeight(detailsPane)
 		details := fitted(m.details()[m.detailTop:], height-2)
-		lines = append(lines, m.box(m.marked(detailsPane, title), details, height)...)
+		lines = append(lines, m.box(boxContent{title: m.marked(detailsPane, title), lines: details, height: height,
+			focused: m.focus == detailsPane})...)
 	}
 
 	return lines
@@ -83,19 +87,39 @@ func (m model) marked(of pane, title string) string {
 	return title
 }
 
-// box frames the lines with the title, filling or leaving out lines to fit the height.
-func (m model) box(title string, lines []string, height int) []string {
-	inner := max(0, m.width-2)
-	title = keepStart(m.method, "─ "+title+" ", inner)
-	framed := []string{"┌" + title + strings.Repeat("─", inner-m.method.StringWidth(title)) + "┐"}
+// boxContent is what a box shows.
+type boxContent struct {
+	title   string
+	lines   []string
+	height  int
+	focused bool
+	// highlighted is the line of the selected row. Zero means none.
+	highlighted int
+}
 
-	for index := range max(0, height-2) {
-		line := ""
-		if index < len(lines) {
-			line = keepStart(m.method, lines[index], inner)
-		}
-		framed = append(framed, "│"+line+strings.Repeat(" ", max(0, inner-m.method.StringWidth(line)))+"│")
+// box frames the lines with the title, filling or leaving out lines to fit the height.
+func (m model) box(content boxContent) []string {
+	var border ansi.Style
+	if content.focused {
+		border = m.styles.focus
 	}
 
-	return append(framed, "└"+strings.Repeat("─", inner)+"┘")
+	inner := max(0, m.width-2)
+	title := keepStart(m.method, "─ "+content.title+" ", inner)
+	framed := []string{border.Styled("┌" + title + strings.Repeat("─", inner-m.method.StringWidth(title)) + "┐")}
+	side := border.Styled("│")
+
+	for index := range max(0, content.height-2) {
+		line := ""
+		if index < len(content.lines) {
+			line = keepStart(m.method, content.lines[index], inner)
+		}
+		line += strings.Repeat(" ", max(0, inner-m.method.StringWidth(line)))
+		if content.highlighted > 0 && index == content.highlighted {
+			line = m.styles.selected.Styled(line)
+		}
+		framed = append(framed, side+line+side)
+	}
+
+	return append(framed, border.Styled("└"+strings.Repeat("─", inner)+"┘"))
 }
